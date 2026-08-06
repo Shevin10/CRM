@@ -17,6 +17,7 @@ import {
   Store,
   LogOut,
   BarChart3,
+  X,
 } from "lucide-react";
 
 const menuItems = [
@@ -29,34 +30,56 @@ const menuItems = [
   { name: "Sampling", href: "/sampling", icon: Gift },
   { name: "Marketing", href: "/marketing", icon: Megaphone },
   { name: "Tasks", href: "/tasks", icon: CheckSquare },
-  {
-    name: "Analytics",
-    href: "/analytics",
-    icon: BarChart3,
-},
+  { name: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
 
-export default function Sidebar() {
+type SidebarProps = {
+  onNavigate?: () => void;
+};
+
+export default function Sidebar({
+  onNavigate,
+}: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
 
   async function handleLogout() {
     await signOut(auth);
+
+    if (onNavigate) {
+      onNavigate();
+    }
+
     router.replace("/login");
   }
 
   return (
-    <aside className="sticky top-0 flex h-screen w-64 flex-col border-r border-slate-200 bg-white">
+    <aside className="flex h-screen w-64 flex-col border-r border-slate-200 bg-white">
 
       {/* Logo */}
-      <div className="border-b border-slate-200 px-6 py-7">
-        <h1 className="text-3xl font-extrabold tracking-tight">
-          SIRIK
-        </h1>
+      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-7">
 
-        <p className="mt-1 text-sm text-slate-500">
-          Operations Suite
-        </p>
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight">
+            SIRIK
+          </h1>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Operations Suite
+          </p>
+        </div>
+
+        {/* Mobile close button */}
+        {onNavigate && (
+          <button
+            onClick={onNavigate}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 lg:hidden"
+            aria-label="Close menu"
+          >
+            <X size={21} />
+          </button>
+        )}
+
       </div>
 
       {/* Menu */}
@@ -69,13 +92,13 @@ export default function Sidebar() {
         <nav className="space-y-2">
           {menuItems.map((item) => {
             const Icon = item.icon;
-
             const active = pathname === item.href;
 
             return (
               <Link
                 key={item.name}
                 href={item.href}
+                onClick={onNavigate}
                 className={`group flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition-all duration-200 ${
                   active
                     ? "bg-indigo-600 text-white shadow-md"
@@ -96,6 +119,7 @@ export default function Sidebar() {
             );
           })}
         </nav>
+
       </div>
 
       {/* Logout */}
