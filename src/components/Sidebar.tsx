@@ -18,6 +18,7 @@ import {
   LogOut,
   BarChart3,
   X,
+  Receipt,
 } from "lucide-react";
 
 const menuItems = [
@@ -26,6 +27,11 @@ const menuItems = [
   { name: "Customers", href: "/customers", icon: Users },
   { name: "Inventory", href: "/inventory", icon: Package },
   { name: "Retail", href: "/retail", icon: Store },
+  {
+  name: "Expenses",
+  href: "/expenses",
+  icon: Receipt,
+},
   { name: "Influencers", href: "/influencers", icon: Star },
   { name: "Sampling", href: "/sampling", icon: Gift },
   { name: "Marketing", href: "/marketing", icon: Megaphone },
