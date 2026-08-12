@@ -1,0 +1,91 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return request.auth.token.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    function isStaff() {
+      return isSignedIn() && userRole() == 'staff';
+    }
+
+    function isAdminOrStaff() {
+      return isAdmin() || isStaff();
+    }
+
+    match /customers/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /events/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /inventory/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /retailers/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /sales/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /sampling/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /influencers/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /marketing/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /expenses/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /invoices/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+
+    match /inventoryMovements/{document=**} {
+      allow read: if isSignedIn();
+      allow create: if isAdminOrStaff();
+      allow update, delete: if isAdmin();
+    }
+  }
+}

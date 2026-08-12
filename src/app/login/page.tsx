@@ -4,6 +4,7 @@ import { useState } from "react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { useRouter } from "next/navigation";
 
+import BrandLogo from "@/components/BrandLogo";
 import { auth } from "@/lib/firebase";
 
 export default function LoginPage() {
@@ -38,14 +39,8 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
 
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight">
-            SIRIK
-          </h1>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Operations Suite
-          </p>
+        <div className="mb-8 flex flex-col items-center">
+          <BrandLogo width={176} height={106} priority />
         </div>
 
         <div className="mb-6">

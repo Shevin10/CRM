@@ -14,7 +14,8 @@ import {
   where,
 } from "firebase/firestore";
 
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { applyStockAdjustmentInTransaction } from "@/lib/inventoryMovements";
 import {
   exportToGoogleSheets,
   importFromGoogleSheets,
@@ -26,6 +27,7 @@ type Sample = {
   recipientType: string;
   product: string;
   quantity: number;
+  previousStock?: number;
   sentDate: string;
   followUpDate: string;
   contactDetails: string;
@@ -261,7 +263,6 @@ export default function SamplingPage() {
       await runTransaction(
         db,
         async (transaction) => {
-          // READ inventory document
           const inventorySnapshot =
             await transaction.get(
               inventoryRef
@@ -282,28 +283,36 @@ export default function SamplingPage() {
             inventoryData.currentStock ?? 0
           );
 
-          const currentUnitsSampled =
-            Number(
-              inventoryData.unitsSampled ?? 0
-            );
-
           const adjusted =
             shouldDeductStock(
               status,
               sampleQuantity
             );
 
-          // Make sure enough stock exists
-          if (
-            adjusted &&
-            currentStock < sampleQuantity
-          ) {
-            throw new Error(
-              `Not enough stock for ${trimmedProduct}. Available stock: ${currentStock}.`
+          const previousStock = currentStock;
+
+          if (adjusted) {
+            applyStockAdjustmentInTransaction(
+              transaction,
+              inventoryRef,
+              inventoryData,
+              doc(collection(db, "inventoryMovements")),
+              {
+                productId: inventorySnapshot.id,
+                productName: trimmedProduct,
+                quantityChange: -sampleQuantity,
+                movementType: "Sampling",
+                relatedDocumentId: sampleRef.id,
+                relatedCollection: "sampling",
+                performedBy:
+                  auth.currentUser?.email ??
+                  auth.currentUser?.uid ??
+                  "",
+                unitsSampledDelta: sampleQuantity,
+              }
             );
           }
 
-          // CREATE SAMPLE
           transaction.set(sampleRef, {
             recipientName:
               trimmedRecipient,
@@ -315,6 +324,8 @@ export default function SamplingPage() {
 
             quantity:
               sampleQuantity,
+
+            previousStock,
 
             sentDate,
 
@@ -334,22 +345,6 @@ export default function SamplingPage() {
             createdAt:
               serverTimestamp(),
           });
-
-          // UPDATE INVENTORY
-          if (adjusted) {
-            transaction.update(
-              inventoryRef,
-              {
-                currentStock:
-                  currentStock -
-                  sampleQuantity,
-
-                unitsSampled:
-                  currentUnitsSampled +
-                  sampleQuantity,
-              }
-            );
-          }
         }
       );
 
@@ -1364,6 +1359,10 @@ export default function SamplingPage() {
                 </th>
 
                 <th className="px-6 py-3">
+                  Previous Stock
+                </th>
+
+                <th className="px-6 py-3">
                   Sent
                 </th>
 
@@ -1385,7 +1384,7 @@ export default function SamplingPage() {
               {samples.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="px-6 py-10 text-center text-gray-500"
                   >
                     No sampling records added yet.
@@ -1434,6 +1433,12 @@ export default function SamplingPage() {
 
                       <td className="px-6 py-4">
                         {sample.quantity}
+                      </td>
+
+                      <td className="px-6 py-4">
+                        {sample.previousStock !== undefined
+                          ? sample.previousStock
+                          : "—"}
                       </td>
 
                       <td className="whitespace-nowrap px-6 py-4">

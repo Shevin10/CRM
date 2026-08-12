@@ -1,5 +1,6 @@
 "use client";
 
+import BrandLogo from "@/components/BrandLogo";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -13,12 +14,13 @@ import {
   Star,
   Gift,
   Megaphone,
-  CheckSquare,
   Store,
   LogOut,
   BarChart3,
   X,
   Receipt,
+  FileText,
+  ShoppingCart,
 } from "lucide-react";
 
 const menuItems = [
@@ -27,15 +29,16 @@ const menuItems = [
   { name: "Customers", href: "/customers", icon: Users },
   { name: "Inventory", href: "/inventory", icon: Package },
   { name: "Retail", href: "/retail", icon: Store },
+  { name: "Sales", href: "/sales", icon: ShoppingCart },
+  { name: "Invoices", href: "/invoices", icon: FileText },
   {
-  name: "Expenses",
-  href: "/expenses",
-  icon: Receipt,
-},
+    name: "Expenses",
+    href: "/expenses",
+    icon: Receipt,
+  },
   { name: "Influencers", href: "/influencers", icon: Star },
   { name: "Sampling", href: "/sampling", icon: Gift },
   { name: "Marketing", href: "/marketing", icon: Megaphone },
-  { name: "Tasks", href: "/tasks", icon: CheckSquare },
   { name: "Analytics", href: "/analytics", icon: BarChart3 },
 ];
 
@@ -60,19 +63,13 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="flex h-screen w-64 flex-col border-r border-slate-200 bg-white">
+    <aside className="flex h-screen w-64 flex-col overflow-hidden border-r border-slate-200 bg-white">
 
       {/* Logo */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-7">
+      <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
 
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">
-            SIRIK
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Operations Suite
-          </p>
+        <div className="min-w-0">
+          <BrandLogo width={124} height={74} priority />
         </div>
 
         {/* Mobile close button */}
@@ -89,13 +86,13 @@ export default function Sidebar({
       </div>
 
       {/* Menu */}
-      <div className="flex-1 overflow-y-auto px-4 py-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2">
 
-        <p className="mb-4 px-2 text-xs font-bold uppercase tracking-widest text-slate-400">
+        <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-widest text-slate-400">
           Modules
         </p>
 
-        <nav className="space-y-2">
+        <nav className="flex min-h-0 flex-1 flex-col justify-start space-y-1">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -105,7 +102,7 @@ export default function Sidebar({
                 key={item.name}
                 href={item.href}
                 onClick={onNavigate}
-                className={`group flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition-all duration-200 ${
+                className={`group flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all duration-200 ${
                   active
                     ? "bg-indigo-600 text-white shadow-md"
                     : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
@@ -113,7 +110,7 @@ export default function Sidebar({
               >
                 <Icon
                   size={20}
-                  className={`transition-colors ${
+                  className={`shrink-0 transition-colors ${
                     active
                       ? "text-white"
                       : "text-slate-500 group-hover:text-indigo-600"
@@ -129,10 +126,10 @@ export default function Sidebar({
       </div>
 
       {/* Logout */}
-      <div className="border-t border-slate-200 p-4">
+      <div className="shrink-0 border-t border-slate-200 p-3">
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-slate-700 transition-all duration-200 hover:bg-red-50 hover:text-red-600"
+          className="flex w-full items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium text-slate-700 transition-all duration-200 hover:bg-red-50 hover:text-red-600"
         >
           <LogOut size={20} />
           Logout
