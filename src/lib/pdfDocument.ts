@@ -149,14 +149,16 @@ export function drawTotalsBlock(
   rows: Array<{ label: string; value: string; emphasis?: boolean }>
 ) {
   const pageWidth = doc.internal.pageSize.getWidth();
+  const labelX = pageWidth - 72;
+  const valueX = pageWidth - 14;
   let y = startY;
 
   rows.forEach((row) => {
     doc.setFontSize(row.emphasis ? 11 : 9);
     doc.setTextColor(...(row.emphasis ? PDF_COLORS.dark : PDF_COLORS.muted));
-    doc.text(row.label, pageWidth - 70, y, { align: "right" });
+    doc.text(row.label, labelX, y, { align: "right" });
     doc.setTextColor(...PDF_COLORS.dark);
-    doc.text(row.value, pageWidth - 14, y, { align: "right" });
+    doc.text(row.value, valueX, y, { align: "right" });
     y += row.emphasis ? 8 : 6;
   });
 

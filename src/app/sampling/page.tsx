@@ -16,6 +16,7 @@ import {
 
 import { db, auth } from "@/lib/firebase";
 import { applyStockAdjustmentInTransaction } from "@/lib/inventoryMovements";
+import { normalizeProductName } from "@/lib/inventory";
 import {
   exportToGoogleSheets,
   importFromGoogleSheets,
@@ -209,6 +210,25 @@ export default function SamplingPage() {
     }
 
     return snapshot.docs[0].ref;
+  }
+
+  function tryFindInventoryProductRef(productName: string) {
+    const normalized = normalizeProductName(productName);
+
+    if (!normalized) {
+      return null;
+    }
+
+    const matches = inventoryProducts.filter(
+      (product) =>
+        normalizeProductName(product.productName) === normalized
+    );
+
+    if (matches.length !== 1) {
+      return null;
+    }
+
+    return doc(db, "inventory", matches[0].id);
   }
 
   // =========================================================
@@ -825,22 +845,14 @@ export default function SamplingPage() {
           sampleData.quantity ?? 0
         );
 
-      let inventoryRef = null;
-
-      if (
-        wasAdjusted &&
-        sampleQuantity > 0
-      ) {
-        inventoryRef =
-          await findInventoryProduct(
-            sampleProduct
-          );
-      }
+      const inventoryRef =
+        wasAdjusted && sampleQuantity > 0
+          ? tryFindInventoryProductRef(sampleProduct)
+          : null;
 
       await runTransaction(
         db,
         async (transaction) => {
-          // READ SAMPLE
           const currentSample =
             await transaction.get(
               sampleRef
@@ -854,62 +866,46 @@ export default function SamplingPage() {
             );
           }
 
-          // READ INVENTORY
-          let inventorySnapshot = null;
-
           if (inventoryRef) {
-            inventorySnapshot =
+            const inventorySnapshot =
               await transaction.get(
                 inventoryRef
               );
 
-            if (
-              !inventorySnapshot.exists()
-            ) {
-              throw new Error(
-                `Product "${sampleProduct}" was not found in Inventory.`
+            if (inventorySnapshot.exists()) {
+              const inventoryData =
+                inventorySnapshot.data();
+
+              const currentStock =
+                Number(
+                  inventoryData
+                    .currentStock ?? 0
+                );
+
+              const currentUnitsSampled =
+                Number(
+                  inventoryData
+                    .unitsSampled ?? 0
+                );
+
+              transaction.update(
+                inventoryRef,
+                {
+                  currentStock:
+                    currentStock +
+                    sampleQuantity,
+
+                  unitsSampled:
+                    Math.max(
+                      0,
+                      currentUnitsSampled -
+                        sampleQuantity
+                    ),
+                }
               );
             }
           }
 
-          // RESTORE STOCK
-          if (
-            inventorySnapshot &&
-            inventoryRef
-          ) {
-            const inventoryData =
-              inventorySnapshot.data();
-
-            const currentStock =
-              Number(
-                inventoryData
-                  .currentStock ?? 0
-              );
-
-            const currentUnitsSampled =
-              Number(
-                inventoryData
-                  .unitsSampled ?? 0
-              );
-
-            transaction.update(
-              inventoryRef,
-              {
-                currentStock:
-                  currentStock +
-                  sampleQuantity,
-
-                unitsSampled:
-                  Math.max(
-                    0,
-                    currentUnitsSampled -
-                      sampleQuantity
-                  ),
-              }
-            );
-          }
-
-          // DELETE SAMPLE
           transaction.delete(
             sampleRef
           );

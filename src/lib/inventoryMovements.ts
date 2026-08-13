@@ -8,6 +8,7 @@ export type MovementType =
   | "Sale"
   | "Sales Invoice"
   | "Sampling"
+  | "Purchase"
   | "Purchase Invoice";
 
 export type InventoryMovement = {

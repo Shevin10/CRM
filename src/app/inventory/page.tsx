@@ -6,15 +6,19 @@ import {
   collection,
   onSnapshot,
   serverTimestamp,
-  deleteDoc,
   doc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
   exportToGoogleSheets,
   importFromGoogleSheets,
 } from "@/lib/googleSheets";
+import {
+  initializeStockMovementBaseline,
+  STOCK_MOVEMENT_COLLECTION,
+} from "@/lib/stockMovementTracking";
 
 type Product = {
   id: string;
@@ -59,7 +63,7 @@ export default function InventoryPage() {
     }
 
     try {
-      await addDoc(collection(db, "inventory"), {
+      const productRef = await addDoc(collection(db, "inventory"), {
         productName,
         sku,
         category,
@@ -68,6 +72,12 @@ export default function InventoryPage() {
         unitsSold: 0,
         unitsSampled: 0,
         createdAt: serverTimestamp(),
+      });
+
+      await initializeStockMovementBaseline({
+        productId: productRef.id,
+        productName,
+        startingStock: Number(currentStock),
       });
 
       alert("Product added successfully!");
@@ -91,7 +101,10 @@ export default function InventoryPage() {
   if (!confirmed) return;
 
   try {
-    await deleteDoc(doc(db, "inventory", id));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "inventory", id));
+    batch.delete(doc(db, STOCK_MOVEMENT_COLLECTION, id));
+    await batch.commit();
   } catch (error) {
     console.error("Error deleting product:", error);
     alert("Could not delete product.");

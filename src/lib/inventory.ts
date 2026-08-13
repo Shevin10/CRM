@@ -24,3 +24,45 @@ export function mapInventoryDoc(
     unitsSampled: Number(data.unitsSampled ?? 0),
   };
 }
+
+export function normalizeProductName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export function productNamesMatch(
+  productNameA: string,
+  productNameB: string
+): boolean {
+  return (
+    normalizeProductName(productNameA) === normalizeProductName(productNameB)
+  );
+}
+
+export function findInventoryProductInList(
+  products: InventoryProduct[],
+  productName: string
+): InventoryProduct {
+  const normalized = normalizeProductName(productName);
+
+  if (!normalized) {
+    throw new Error("Product name is required.");
+  }
+
+  const matches = products.filter(
+    (product) => normalizeProductName(product.productName) === normalized
+  );
+
+  if (matches.length === 0) {
+    throw new Error(
+      `Product "${productName.trim()}" was not found in Inventory.`
+    );
+  }
+
+  if (matches.length > 1) {
+    throw new Error(
+      `Multiple inventory records found for "${productName.trim()}".`
+    );
+  }
+
+  return matches[0];
+}

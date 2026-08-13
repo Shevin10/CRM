@@ -12,6 +12,10 @@ import {
 } from "firebase/firestore";
 
 import { db } from "@/lib/firebase";
+import {
+  exportToGoogleSheets,
+  importFromGoogleSheets,
+} from "@/lib/googleSheets";
 
 type Expense = {
   id: string;
@@ -510,6 +514,55 @@ export default function ExpensesPage() {
       : "conic-gradient(#e5e7eb 0deg 360deg)";
 
   // =========================================================
+  // GOOGLE SHEETS
+  // =========================================================
+
+  async function handleExport() {
+    try {
+      await exportToGoogleSheets("Expenses", expenses);
+      alert("Expenses exported to Google Sheets!");
+    } catch (error) {
+      console.error("Export failed:", error);
+      alert("Could not export expenses.");
+    }
+  }
+
+  async function handleImport() {
+    const confirmed = window.confirm(
+      "Import changes from Google Sheets into Firebase?"
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const rows = await importFromGoogleSheets("Expenses");
+
+      let updated = 0;
+
+      for (const row of rows) {
+        if (!row.id) continue;
+
+        const expenseRef = doc(db, "expenses", row.id);
+
+        await updateDoc(expenseRef, {
+          description: String(row.description ?? ""),
+          category: String(row.category ?? "Miscellaneous"),
+          amount: Number(row.amount ?? 0),
+          date: String(row.date ?? ""),
+          notes: String(row.notes ?? ""),
+        });
+
+        updated++;
+      }
+
+      alert(`${updated} expenses imported from Google Sheets!`);
+    } catch (error) {
+      console.error("Import failed:", error);
+      alert("Could not import expenses.");
+    }
+  }
+
+  // =========================================================
   // RENDER
   // =========================================================
 
@@ -519,15 +572,33 @@ export default function ExpensesPage() {
           HEADER
           ===================================================== */}
 
-      <div>
-        <h1 className="text-2xl font-bold">
-          Expenses
-        </h1>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">
+            Expenses
+          </h1>
 
-        <p className="mt-1 text-gray-500">
-          Track business expenses and
-          view monthly spending.
-        </p>
+          <p className="mt-1 text-gray-500">
+            Track business expenses and
+            view monthly spending.
+          </p>
+        </div>
+
+        <div className="flex gap-3">
+          <button
+            onClick={handleImport}
+            className="rounded-xl border border-indigo-600 bg-white px-4 py-2 text-sm font-medium text-indigo-600 transition hover:bg-indigo-50"
+          >
+            Import Changes
+          </button>
+
+          <button
+            onClick={handleExport}
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700"
+          >
+            Export to Google Sheets
+          </button>
+        </div>
       </div>
 
       {/* =====================================================

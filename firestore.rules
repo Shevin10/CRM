@@ -2,90 +2,258 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ==============================
+    // USER ROLE HELPER
+    // ==============================
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function userRole() {
-      return request.auth.token.role;
-    }
-
     function isAdmin() {
-      return isSignedIn() && userRole() == 'admin';
+      return isSignedIn()
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == "admin";
     }
 
     function isStaff() {
-      return isSignedIn() && userRole() == 'staff';
+      return isSignedIn()
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == "staff";
     }
 
-    function isAdminOrStaff() {
-      return isAdmin() || isStaff();
+    // ==============================
+    // USERS
+    // ==============================
+
+    match /users/{userId} {
+
+      // Users can see their own role.
+      // Admins can see all users.
+      allow read: if isAdmin()
+                  || (isSignedIn() && request.auth.uid == userId);
+
+      // Only admins can create/change/delete user records.
+      allow create, update, delete: if isAdmin();
     }
 
-    match /customers/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
-
-    match /events/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
+    // ==============================
+    // INVENTORY
+    // ==============================
 
     match /inventory/{document=**} {
+
+      // Everyone logged in can view inventory.
       allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
+
+      // Admins have full control.
+      allow create, delete: if isAdmin();
+
+      // Staff need update permission because
+      // sales/samples automatically change stock.
+      allow update: if isAdmin() || isStaff();
     }
 
-    match /retailers/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
+    // ==============================
+    // SALES
+    // ==============================
 
     match /sales/{document=**} {
+
       allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
+
+      // Staff can enter new sales.
+      allow create: if isAdmin() || isStaff();
+
+      // Only admins can modify/delete an existing sale.
       allow update, delete: if isAdmin();
     }
 
-    match /sampling/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
-
-    match /influencers/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
-
-    match /marketing/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
-
-    match /expenses/{document=**} {
-      allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
-      allow update, delete: if isAdmin();
-    }
+    // ==============================
+    // INVOICES
+    // ==============================
 
     match /invoices/{document=**} {
+
+      // Everyone logged in can view invoices.
       allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
+
+      // Staff can create new invoices.
+      allow create: if isAdmin() || isStaff();
+
+      // Only admins can modify/delete existing invoices.
       allow update, delete: if isAdmin();
     }
 
-    match /inventoryMovements/{document=**} {
+    // ==============================
+    // SAMPLING
+    // ==============================
+
+    match /sampling/{document=**} {
+
       allow read: if isSignedIn();
-      allow create: if isAdminOrStaff();
+
+      // Staff can record samples.
+      allow create: if isAdmin() || isStaff();
+
+      // Existing records protected from staff changes.
       allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // EXPENSES
+    // ==============================
+
+    match /expenses/{document=**} {
+
+      allow read: if isSignedIn();
+
+      // Staff can enter expenses.
+      allow create: if isAdmin() || isStaff();
+
+      // Only admins can modify/delete expenses.
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // EVENTS
+    // ==============================
+
+    match /events/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // CUSTOMERS
+    // ==============================
+
+    match /customers/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // RETAILERS
+    // ==============================
+
+    match /retailers/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // INFLUENCERS
+    // ==============================
+
+    match /influencers/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // MARKETING
+    // ==============================
+
+    match /marketing/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // TASKS
+    // ==============================
+
+    match /tasks/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // INVENTORY MOVEMENTS
+    // ==============================
+
+    match /inventoryMovements/{document=**} {
+
+      // Logged-in users can view inventory movement history.
+      allow read: if isSignedIn();
+
+      // Sales, invoices, sampling, and purchases can create
+      // inventory movement records.
+      allow create: if isAdmin() || isStaff();
+
+      // Inventory movement history should be immutable.
+      // No updates or deletes.
+      allow update, delete: if false;
+    }
+
+    // ==============================
+    // PURCHASES
+    // ==============================
+
+    match /purchases/{document=**} {
+
+      // Logged-in users can view purchases.
+      allow read: if isSignedIn();
+
+      // Admins and staff can create purchases.
+      allow create: if isAdmin() || isStaff();
+
+      // Only admins can modify/delete existing purchases.
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // SUPPLIERS
+    // ==============================
+
+    match /suppliers/{document=**} {
+
+      allow read: if isSignedIn();
+
+      allow create: if isAdmin() || isStaff();
+
+      allow update, delete: if isAdmin();
+    }
+
+    // ==============================
+    // ANALYTICS STOCK MOVEMENT
+    // ==============================
+
+    match /analyticsStockMovement/{document=**} {
+
+      // Logged-in users can view stock movement baselines on Analytics.
+      allow read: if isSignedIn();
+
+      // Reset baseline writes/deletes analytics-only metadata, not inventory.
+      allow create, update, delete: if isAdmin() || isStaff();
     }
   }
 }

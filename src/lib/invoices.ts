@@ -103,6 +103,35 @@ export function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
+/** PDF-safe currency formatting (jsPDF default fonts do not render ₹ correctly). */
+export function formatCurrencyForPdf(amount: number): string {
+  const formatted = new Intl.NumberFormat("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+
+  return `Rs. ${formatted}`;
+}
+
+export function formatNumberForPdf(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
+}
+
+const GSTIN_PATTERN =
+  /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+export function isValidGstin(gstin: string): boolean {
+  const trimmed = gstin.trim();
+
+  if (!trimmed) {
+    return true;
+  }
+
+  return GSTIN_PATTERN.test(trimmed.toUpperCase());
+}
+
 export function formatDate(date: string): string {
   if (!date) return "—";
 

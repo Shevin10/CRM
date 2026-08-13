@@ -79,14 +79,26 @@ function buildInvoiceFromForm(
   };
 }
 
-export default function InvoicesPage() {
+type InvoicesPageInnerProps = {
+  lockedType?: InvoiceType;
+  pageTitle?: string;
+  pageDescription?: string;
+};
+
+export function InvoicesPageInner({
+  lockedType,
+  pageTitle = "Invoices",
+  pageDescription = "Create sales and purchase invoices, then download them as PDF.",
+}: InvoicesPageInnerProps = {}) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [inventoryProducts, setInventoryProducts] = useState<
     InventoryProduct[]
   >([]);
-  const [filterType, setFilterType] = useState<"all" | InvoiceType>("all");
+  const [filterType, setFilterType] = useState<"all" | InvoiceType>(
+    lockedType ?? "all"
+  );
 
-  const [type, setType] = useState<InvoiceType>("sales");
+  const [type, setType] = useState<InvoiceType>(lockedType ?? "sales");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(getTodayDate());
   const [dueDate, setDueDate] = useState("");
@@ -183,7 +195,7 @@ export default function InvoicesPage() {
   }, [filterType, invoices]);
 
   function resetForm() {
-    setType("sales");
+    setType(lockedType ?? "sales");
     setInvoiceNumber("");
     setInvoiceDate(getTodayDate());
     setDueDate("");
@@ -200,6 +212,8 @@ export default function InvoicesPage() {
   }
 
   function handleTypeChange(nextType: InvoiceType) {
+    if (lockedType) return;
+
     setType(nextType);
 
     if (!editingId) {
@@ -510,10 +524,8 @@ export default function InvoicesPage() {
   return (
     <div>
       <div>
-        <h1 className="text-2xl font-bold">Invoices</h1>
-        <p className="mt-1 text-gray-500">
-          Create sales and purchase invoices, then download them as PDF.
-        </p>
+        <h1 className="text-2xl font-bold">{pageTitle}</h1>
+        <p className="mt-1 text-gray-500">{pageDescription}</p>
       </div>
 
       <div className="mt-8 max-w-5xl rounded-xl border border-gray-200 bg-white p-6">
@@ -522,30 +534,32 @@ export default function InvoicesPage() {
             {editingId ? "Edit Invoice" : "Create Invoice"}
           </h2>
 
-          <div className="flex rounded-lg border border-gray-200 p-1">
-            <button
-              type="button"
-              onClick={() => handleTypeChange("sales")}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition ${
-                type === "sales"
-                  ? "bg-indigo-600 text-white"
-                  : "text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              Sales Invoice
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTypeChange("purchase")}
-              className={`rounded-md px-4 py-2 text-sm font-medium transition ${
-                type === "purchase"
-                  ? "bg-indigo-600 text-white"
-                  : "text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              Purchase Invoice
-            </button>
-          </div>
+          {!lockedType && (
+            <div className="flex rounded-lg border border-gray-200 p-1">
+              <button
+                type="button"
+                onClick={() => handleTypeChange("sales")}
+                className={`rounded-md px-4 py-2 text-sm font-medium transition ${
+                  type === "sales"
+                    ? "bg-indigo-600 text-white"
+                    : "text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                Sales Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTypeChange("purchase")}
+                className={`rounded-md px-4 py-2 text-sm font-medium transition ${
+                  type === "purchase"
+                    ? "bg-indigo-600 text-white"
+                    : "text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                Purchase Invoice
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="mt-5 grid gap-4 md:grid-cols-3">
@@ -814,17 +828,19 @@ export default function InvoicesPage() {
           <h2 className="font-semibold">Saved Invoices</h2>
 
           <div className="flex items-center gap-3">
-            <select
-              value={filterType}
-              onChange={(event) =>
-                setFilterType(event.target.value as "all" | InvoiceType)
-              }
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-            >
-              <option value="all">All Types</option>
-              <option value="sales">Sales</option>
-              <option value="purchase">Purchase</option>
-            </select>
+            {!lockedType ? (
+              <select
+                value={filterType}
+                onChange={(event) =>
+                  setFilterType(event.target.value as "all" | InvoiceType)
+                }
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="all">All Types</option>
+                <option value="sales">Sales</option>
+                <option value="purchase">Purchase</option>
+              </select>
+            ) : null}
 
             <span className="text-sm text-gray-500">
               {filteredInvoices.length} total

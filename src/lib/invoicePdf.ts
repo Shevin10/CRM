@@ -2,8 +2,9 @@ import autoTable from "jspdf-autotable";
 
 import {
   COMPANY,
-  formatCurrency,
+  formatCurrencyForPdf,
   formatDate,
+  formatNumberForPdf,
   type Invoice,
 } from "@/lib/invoices";
 import {
@@ -59,16 +60,30 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       String(index + 1),
       item.description || "—",
       item.sku || "—",
-      String(item.quantity),
-      formatCurrency(item.rate),
-      formatCurrency(item.amount),
+      formatNumberForPdf(item.quantity),
+      formatCurrencyForPdf(item.rate),
+      formatCurrencyForPdf(item.amount),
     ]),
     columnStyles: {
-      0: { cellWidth: 10 },
+      0: { cellWidth: 10, halign: "center" },
+      1: { cellWidth: "auto" },
       2: { cellWidth: 22 },
-      3: { halign: "right", cellWidth: 14 },
-      4: { halign: "right", cellWidth: 24 },
-      5: { halign: "right", cellWidth: 28 },
+      3: { halign: "right", cellWidth: 16 },
+      4: { halign: "right", cellWidth: 28 },
+      5: { halign: "right", cellWidth: 32 },
+    },
+    headStyles: {
+      fillColor: [26, 35, 126],
+      textColor: 255,
+      fontStyle: "bold",
+      fontSize: 9,
+      cellPadding: 3,
+      halign: "left",
+    },
+    didParseCell(data) {
+      if (data.section === "head" && [3, 4, 5].includes(data.column.index)) {
+        data.cell.styles.halign = "right";
+      }
     },
   });
 
@@ -77,12 +92,16 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       ?.finalY ?? 120;
 
   let totalsY = drawTotalsBlock(doc, finalY + 8, [
-    { label: "Subtotal", value: formatCurrency(invoice.subtotal) },
+    { label: "Subtotal", value: formatCurrencyForPdf(invoice.subtotal) },
     {
       label: `Tax (${invoice.taxRate}%)`,
-      value: formatCurrency(invoice.taxAmount),
+      value: formatCurrencyForPdf(invoice.taxAmount),
     },
-    { label: "Grand Total", value: formatCurrency(invoice.total), emphasis: true },
+    {
+      label: "Grand Total",
+      value: formatCurrencyForPdf(invoice.total),
+      emphasis: true,
+    },
   ]);
 
   if (invoice.notes) {
