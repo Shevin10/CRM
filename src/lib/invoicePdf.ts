@@ -7,6 +7,7 @@ import {
   formatNumberForPdf,
   type Invoice,
 } from "@/lib/invoices";
+import { formatQuantityWithUnit } from "@/lib/purchaseUnits";
 import {
   addPageNumbers,
   createBrandedPdf,
@@ -60,7 +61,9 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       String(index + 1),
       item.description || "—",
       item.sku || "—",
-      formatNumberForPdf(item.quantity),
+      invoice.type === "purchase" && item.unit
+        ? formatQuantityWithUnit(item.quantity, item.unit)
+        : formatNumberForPdf(item.quantity),
       formatCurrencyForPdf(item.rate),
       formatCurrencyForPdf(item.amount),
     ]),

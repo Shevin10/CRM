@@ -563,7 +563,7 @@ export default function AnalyticsPage() {
           title="Total Sales Value"
           value={formatInr(kpiMetrics.totalSalesValue)}
         />
-        <StatCard title="Total Orders" value={kpiMetrics.totalOrders} />
+        <StatCard title="Sales Orders" value={kpiMetrics.totalOrders} />
         <StatCard title="Units Sold" value={kpiMetrics.unitsSold} />
         <StatCard
           title="Total Expenses"

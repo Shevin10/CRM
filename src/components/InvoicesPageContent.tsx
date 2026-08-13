@@ -2,19 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
   onSnapshot,
-  runTransaction,
   serverTimestamp,
   updateDoc,
 } from "firebase/firestore";
 import { FileDown, Plus, Trash2 } from "lucide-react";
 
-import { db, auth } from "@/lib/firebase";
-import { applyStockAdjustmentInTransaction } from "@/lib/inventoryMovements";
+import { db } from "@/lib/firebase";
+import { createDirectInvoiceWithLinkedOrders } from "@/lib/invoiceOrderSync";
 import { mapInventoryDoc, type InventoryProduct } from "@/lib/inventory";
 import { downloadInvoicePdf } from "@/lib/invoicePdf";
 import {
@@ -251,7 +249,9 @@ export function InvoicesPageInner({
           nextItem.productId = value;
           nextItem.description = product?.productName ?? "";
           nextItem.sku = product?.sku ?? "";
-        } else {
+        } else if (field === "unit") {
+          nextItem.unit = value;
+        } else if (field === "quantity" || field === "rate") {
           const numericValue = Number(value);
           nextItem[field] = Number.isFinite(numericValue) ? numericValue : 0;
           nextItem.amount = calculateLineAmount(
@@ -359,108 +359,9 @@ export function InvoicesPageInner({
           ...payload,
           updatedAt: serverTimestamp(),
         });
-      } else if (invoice.type === "sales") {
-        const invoiceRef = doc(collection(db, "invoices"));
-        const deductions = new Map<
-          string,
-          { quantity: number; description: string }
-        >();
-
-        for (const item of validLineItems) {
-          const existing = deductions.get(item.productId);
-
-          if (existing) {
-            existing.quantity += item.quantity;
-          } else {
-            deductions.set(item.productId, {
-              quantity: item.quantity,
-              description: item.description,
-            });
-          }
-        }
-
-        await runTransaction(db, async (transaction) => {
-          for (const [productId, deduction] of deductions) {
-            const inventoryRef = doc(db, "inventory", productId);
-            const inventorySnapshot = await transaction.get(inventoryRef);
-
-            if (!inventorySnapshot.exists()) {
-              throw new Error(
-                `Inventory product "${deduction.description}" no longer exists.`
-              );
-            }
-
-            applyStockAdjustmentInTransaction(
-              transaction,
-              inventoryRef,
-              inventorySnapshot.data() ?? {},
-              doc(collection(db, "inventoryMovements")),
-              {
-                productId,
-                productName: deduction.description,
-                quantityChange: -deduction.quantity,
-                movementType: "Sales Invoice",
-                relatedDocumentId: invoiceRef.id,
-                relatedCollection: "invoices",
-                performedBy:
-                  auth.currentUser?.email ?? auth.currentUser?.uid ?? "",
-                unitsSoldDelta: deduction.quantity,
-              }
-            );
-          }
-
-          transaction.set(invoiceRef, {
-            ...payload,
-            inventoryAdjusted: true,
-            createdAt: serverTimestamp(),
-          });
-        });
       } else {
         const invoiceRef = doc(collection(db, "invoices"));
-        const additions = validLineItems.filter((item) => item.productId);
-
-        if (additions.length > 0) {
-          await runTransaction(db, async (transaction) => {
-            for (const item of additions) {
-              const inventoryRef = doc(db, "inventory", item.productId);
-              const inventorySnapshot = await transaction.get(inventoryRef);
-
-              if (!inventorySnapshot.exists()) {
-                throw new Error(
-                  `Inventory product "${item.description}" no longer exists.`
-                );
-              }
-
-              applyStockAdjustmentInTransaction(
-                transaction,
-                inventoryRef,
-                inventorySnapshot.data() ?? {},
-                doc(collection(db, "inventoryMovements")),
-                {
-                  productId: item.productId,
-                  productName: item.description,
-                  quantityChange: item.quantity,
-                  movementType: "Purchase Invoice",
-                  relatedDocumentId: invoiceRef.id,
-                  relatedCollection: "invoices",
-                  performedBy:
-                    auth.currentUser?.email ?? auth.currentUser?.uid ?? "",
-                }
-              );
-            }
-
-            transaction.set(invoiceRef, {
-              ...payload,
-              inventoryAdjusted: true,
-              createdAt: serverTimestamp(),
-            });
-          });
-        } else {
-          await addDoc(collection(db, "invoices"), {
-            ...payload,
-            createdAt: serverTimestamp(),
-          });
-        }
+        await createDirectInvoiceWithLinkedOrders(payload, invoiceRef);
       }
 
       resetForm();
@@ -528,7 +429,7 @@ export function InvoicesPageInner({
         <p className="mt-1 text-gray-500">{pageDescription}</p>
       </div>
 
-      <div className="mt-8 max-w-5xl rounded-xl border border-gray-200 bg-white p-6">
+      <div className="mt-8 min-w-0 max-w-5xl overflow-hidden rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-lg font-semibold">
             {editingId ? "Edit Invoice" : "Create Invoice"}
@@ -670,86 +571,119 @@ export function InvoicesPageInner({
             </button>
           </div>
 
-          <div className="mt-3 space-y-3">
+          <div className="mt-3 min-w-0 space-y-3">
+            <div className="hidden px-1 text-xs font-medium uppercase tracking-wide text-gray-500 lg:grid lg:grid-cols-[minmax(0,1fr)_5.5rem_6rem_7rem_2.5rem] lg:gap-2 lg:px-4">
+              <span>Product</span>
+              <span className="text-right">Qty</span>
+              <span className="text-right">Rate</span>
+              <span className="text-right">Amount</span>
+              <span className="sr-only">Remove</span>
+            </div>
+
             {lineItems.map((item, index) => (
               <div
                 key={index}
-                className="grid gap-3 rounded-lg border border-gray-200 p-4 md:grid-cols-[2fr_1fr_1fr_1fr_auto]"
+                className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_5.5rem_6rem_7rem_2.5rem] lg:items-center lg:gap-2"
               >
-                {type === "sales" || type === "purchase" ? (
-                  <select
-                    value={item.productId}
-                    onChange={(event) =>
-                      updateLineItem(index, "productId", event.target.value)
-                    }
-                    className="rounded-lg border border-gray-300 bg-white px-3 py-2"
-                  >
-                    <option value="">Select Product</option>
-                    {item.productId &&
-                      !inventoryProducts.some(
-                        (product) => product.id === item.productId
-                      ) && (
-                        <option value={item.productId}>
-                          {item.description || "Unknown product"}
+                <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+                  <label className="mb-1 block text-xs font-medium text-gray-500 lg:sr-only">
+                    Product
+                  </label>
+                  {type === "sales" || type === "purchase" ? (
+                    <select
+                      value={item.productId}
+                      onChange={(event) =>
+                        updateLineItem(index, "productId", event.target.value)
+                      }
+                      className="w-full min-w-0 truncate rounded-lg border border-gray-300 bg-white px-3 py-2"
+                    >
+                      <option value="">Select Product</option>
+                      {item.productId &&
+                        !inventoryProducts.some(
+                          (product) => product.id === item.productId
+                        ) && (
+                          <option value={item.productId}>
+                            {item.description || "Unknown product"}
+                          </option>
+                        )}
+                      {inventoryProducts.map((product) => (
+                        <option key={product.id} value={product.id}>
+                          {product.productName}
+                          {product.sku ? ` (${product.sku})` : ""} —{" "}
+                          {product.currentStock} in stock
                         </option>
-                      )}
-                    {inventoryProducts.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.productName}
-                        {product.sku ? ` (${product.sku})` : ""} —{" "}
-                        {product.currentStock} in stock
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    placeholder="Description"
-                    value={item.description}
-                    onChange={(event) =>
-                      updateLineItem(index, "description", event.target.value)
-                    }
-                    className="rounded-lg border border-gray-300 px-3 py-2"
-                  />
-                )}
-
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder="Qty"
-                  value={item.quantity || ""}
-                  onChange={(event) =>
-                    updateLineItem(index, "quantity", event.target.value)
-                  }
-                  className="rounded-lg border border-gray-300 px-3 py-2"
-                />
-
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Rate"
-                  value={item.rate || ""}
-                  onChange={(event) =>
-                    updateLineItem(index, "rate", event.target.value)
-                  }
-                  className="rounded-lg border border-gray-300 px-3 py-2"
-                />
-
-                <div className="flex items-center rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium">
-                  {formatCurrency(item.amount)}
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      placeholder="Description"
+                      value={item.description}
+                      onChange={(event) =>
+                        updateLineItem(index, "description", event.target.value)
+                      }
+                      className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2"
+                    />
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => removeLineItem(index)}
-                  disabled={lineItems.length === 1}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label="Remove line item"
-                >
-                  <Trash2 size={16} />
-                </button>
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-medium text-gray-500 lg:sr-only">
+                    Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="Qty"
+                    value={item.quantity || ""}
+                    onChange={(event) =>
+                      updateLineItem(index, "quantity", event.target.value)
+                    }
+                    className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 lg:px-2 lg:text-right"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-medium text-gray-500 lg:sr-only">
+                    Rate
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Rate"
+                    value={item.rate || ""}
+                    onChange={(event) =>
+                      updateLineItem(index, "rate", event.target.value)
+                    }
+                    className="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2 lg:px-2 lg:text-right"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="mb-1 block text-xs font-medium text-gray-500 lg:sr-only">
+                    Amount
+                  </label>
+                  <div className="flex min-w-0 items-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium lg:justify-end lg:px-2">
+                    <span className="truncate">{formatCurrency(item.amount)}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-end sm:col-span-2 lg:col-span-1 lg:items-center lg:justify-center">
+                  <label className="mb-1 block text-xs font-medium text-gray-500 lg:sr-only">
+                    Remove
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => removeLineItem(index)}
+                    disabled={lineItems.length === 1}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Remove line item"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

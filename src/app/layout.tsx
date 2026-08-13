@@ -18,6 +18,10 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "SIRIK Operations",
   description: "Internal CRM and operations dashboard for SIRIK",
+  icons: {
+    icon: "/sirik-logo.png",
+    apple: "/sirik-logo.png",
+  },
 };
 
 export default function RootLayout({

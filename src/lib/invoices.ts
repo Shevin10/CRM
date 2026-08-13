@@ -7,6 +7,7 @@ export type LineItem = {
   quantity: number;
   rate: number;
   amount: number;
+  unit?: string;
 };
 
 export type Invoice = {
@@ -60,6 +61,7 @@ export function normalizeLineItem(item: Partial<LineItem>): LineItem {
     quantity,
     rate,
     amount: calculateLineAmount(quantity, rate),
+    unit: String(item.unit ?? ""),
   };
 }
 

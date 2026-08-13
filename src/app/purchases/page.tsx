@@ -27,6 +27,11 @@ import {
   fetchPartyDetailsForPurchase,
 } from "@/lib/orderInvoices";
 import { isValidGstin } from "@/lib/invoices";
+import {
+  formatQuantityWithUnit,
+  normalizePurchaseUnit,
+  PURCHASE_UNITS,
+} from "@/lib/purchaseUnits";
 
 type Supplier = {
   id: string;
@@ -48,6 +53,7 @@ type Purchase = {
   inventoryAdjusted?: boolean;
   gstin?: string;
   taxRate?: number;
+  unit?: string;
 };
 
 const PURCHASE_RECEIVE_STATUS = "Received";
@@ -69,6 +75,7 @@ export default function PurchasesPage() {
   const [purchaseNotes, setPurchaseNotes] = useState("");
   const [purchaseGstin, setPurchaseGstin] = useState("");
   const [purchaseTaxRate, setPurchaseTaxRate] = useState("");
+  const [purchaseUnit, setPurchaseUnit] = useState("No Unit");
   const [purchaseInvoiceId, setPurchaseInvoiceId] = useState("");
   const [editingPurchaseId, setEditingPurchaseId] = useState<string | null>(
     null
@@ -122,6 +129,7 @@ export default function PurchasesPage() {
     setPurchaseNotes("");
     setPurchaseGstin("");
     setPurchaseTaxRate("");
+    setPurchaseUnit("No Unit");
     setPurchaseInvoiceId("");
     setEditingPurchaseId(null);
   }
@@ -266,6 +274,7 @@ export default function PurchasesPage() {
           productId: resolved.id,
           quantity,
           rate,
+          unit: normalizePurchaseUnit(purchaseUnit),
           purchaseDate,
           status: purchaseStatus,
           notes: purchaseNotes.trim(),
@@ -302,6 +311,7 @@ export default function PurchasesPage() {
         ? String(purchase.taxRate)
         : ""
     );
+    setPurchaseUnit(normalizePurchaseUnit(purchase.unit));
     setPurchaseInvoiceId(purchase.invoiceId ?? "");
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -500,6 +510,7 @@ export default function PurchasesPage() {
         productId: newResolved.id,
         quantity: newQuantity,
         rate: newRate,
+        unit: normalizePurchaseUnit(purchaseUnit),
         purchaseDate,
         status: purchaseStatus,
         notes: purchaseNotes.trim(),
@@ -641,6 +652,7 @@ export default function PurchasesPage() {
         partyDetails,
         partyGstin: purchase.gstin,
         taxRate: purchase.taxRate ?? 0,
+        unit: normalizePurchaseUnit(purchase.unit),
       });
 
       alert(`Purchase invoice ${result.invoiceNumber} created successfully.`);
@@ -701,6 +713,7 @@ export default function PurchasesPage() {
           ...(importedTaxRate !== undefined && Number.isFinite(importedTaxRate)
             ? { taxRate: importedTaxRate }
             : {}),
+          unit: normalizePurchaseUnit(row.unit),
           invoiceId: String(row.invoiceId ?? ""),
         });
 
@@ -776,6 +789,18 @@ export default function PurchasesPage() {
             onChange={(event) => setPurchaseQuantity(event.target.value)}
             className="rounded-lg border border-gray-300 px-3 py-2"
           />
+
+          <select
+            value={purchaseUnit}
+            onChange={(event) => setPurchaseUnit(event.target.value)}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2"
+          >
+            {PURCHASE_UNITS.map((unit) => (
+              <option key={unit} value={unit}>
+                {unit}
+              </option>
+            ))}
+          </select>
 
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">
@@ -898,7 +923,12 @@ export default function PurchasesPage() {
                   <tr key={purchase.id} className="border-t border-gray-100">
                     <td className="px-6 py-4">{purchase.supplier || "—"}</td>
                     <td className="px-6 py-4 font-medium">{purchase.product}</td>
-                    <td className="px-6 py-4">{purchase.quantity}</td>
+                    <td className="px-6 py-4">
+                      {formatQuantityWithUnit(
+                        purchase.quantity,
+                        purchase.unit
+                      )}
+                    </td>
                     <td className="px-6 py-4">
                       ₹{Number(purchase.rate || 0).toLocaleString("en-IN")}
                     </td>

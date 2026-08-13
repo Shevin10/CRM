@@ -189,6 +189,7 @@ export async function createPurchaseInvoiceFromOrder(params: {
   partyDetails: PartyDetails;
   partyGstin?: string;
   taxRate?: number;
+  unit?: string;
 }) {
   const lineItem = normalizeLineItem({
     productId: params.productId ?? "",
@@ -196,6 +197,7 @@ export async function createPurchaseInvoiceFromOrder(params: {
     sku: params.sku ?? "",
     quantity: params.quantity,
     rate: params.rate,
+    unit: params.unit ?? "No Unit",
   });
   const taxRate = Number(params.taxRate ?? 0) || 0;
   const totals = calculateInvoiceTotals([lineItem], taxRate);
