@@ -10,6 +10,7 @@ import {
 
 import { db } from "@/lib/firebase";
 import {
+  calculateDueDate,
   calculateInvoiceTotals,
   generateInvoiceNumber,
   normalizeLineItem,
@@ -126,6 +127,7 @@ export async function createSalesInvoiceFromOrder(params: {
   partyDetails: PartyDetails;
   partyGstin?: string;
   taxRate?: number;
+  paymentTerms?: string;
 }) {
   const lineItem = normalizeLineItem({
     productId: params.productId,
@@ -135,6 +137,9 @@ export async function createSalesInvoiceFromOrder(params: {
     rate: params.rate,
   });
   const taxRate = Number(params.taxRate ?? 0) || 0;
+  const terms = params.paymentTerms || "30 Days";
+  const invoiceDate = params.saleDate || new Date().toISOString().slice(0, 10);
+  const dueDate = calculateDueDate(invoiceDate, terms);
   const totals = calculateInvoiceTotals([lineItem], taxRate);
   const invoiceNumber = generateInvoiceNumber(
     "sales",
@@ -149,8 +154,10 @@ export async function createSalesInvoiceFromOrder(params: {
   const invoiceRef = await addDoc(collection(db, "invoices"), {
     invoiceNumber,
     type: "sales",
-    invoiceDate: params.saleDate || new Date().toISOString().slice(0, 10),
-    dueDate: "",
+    invoiceDate,
+    dueDate,
+    paymentTerms: terms,
+    salesOrderId: params.saleId,
     partyName: params.partyDetails.partyName,
     partyAddress: params.partyDetails.partyAddress,
     partyPhone: params.partyDetails.partyPhone,
@@ -158,7 +165,16 @@ export async function createSalesInvoiceFromOrder(params: {
     partyGstin,
     lineItems: [lineItem],
     subtotal: totals.subtotal,
+    discountAmount: totals.discountAmount,
+    taxableAmount: totals.taxableAmount,
+    taxType: totals.taxType,
     taxRate,
+    cgstRate: totals.cgstRate,
+    cgstAmount: totals.cgstAmount,
+    sgstRate: totals.sgstRate,
+    sgstAmount: totals.sgstAmount,
+    igstRate: totals.igstRate,
+    igstAmount: totals.igstAmount,
     taxAmount: totals.taxAmount,
     total: totals.total,
     notes: invoiceNotes,

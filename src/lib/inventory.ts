@@ -7,12 +7,15 @@ export type InventoryProduct = {
   minStock: number;
   unitsSold: number;
   unitsSampled: number;
+  hsnCode?: string;
+  gstRate?: number;
 };
 
 export function mapInventoryDoc(
   id: string,
   data: Record<string, unknown>
 ): InventoryProduct {
+  const gstRateVal = data.gstRate !== undefined ? Number(data.gstRate) : (data.taxRate !== undefined ? Number(data.taxRate) : undefined);
   return {
     id,
     productName: String(data.productName ?? ""),
@@ -22,6 +25,8 @@ export function mapInventoryDoc(
     minStock: Number(data.minStock ?? 0),
     unitsSold: Number(data.unitsSold ?? 0),
     unitsSampled: Number(data.unitsSampled ?? 0),
+    hsnCode: String(data.hsnCode ?? data.hsn ?? ""),
+    gstRate: Number.isFinite(gstRateVal) ? gstRateVal : undefined,
   };
 }
 

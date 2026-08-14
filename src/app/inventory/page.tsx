@@ -24,6 +24,7 @@ type Product = {
   id: string;
   productName: string;
   sku: string;
+  hsnCode?: string;
   category: string;
   currentStock: number;
   minStock: number;
@@ -35,6 +36,7 @@ export default function InventoryPage() {
   const [productName, setProductName] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [sku, setSku] = useState("");
+  const [hsnCode, setHsnCode] = useState("");
   const [category, setCategory] = useState("");
   const [currentStock, setCurrentStock] = useState("");
   const [minStock, setMinStock] = useState("");
@@ -46,6 +48,7 @@ export default function InventoryPage() {
     (snapshot) => {
       const productList: Product[] = snapshot.docs.map((doc) => ({
         id: doc.id,
+        hsnCode: String(doc.data().hsnCode ?? doc.data().hsn ?? ""),
         ...doc.data(),
       })) as Product[];
 
@@ -56,6 +59,16 @@ export default function InventoryPage() {
   return () => unsubscribe();
 }, []);
 
+  function resetForm() {
+    setProductName("");
+    setSku("");
+    setHsnCode("");
+    setCategory("");
+    setCurrentStock("");
+    setMinStock("");
+    setEditingId(null);
+  }
+
   async function addProduct() {
     if (!productName || !sku) {
       alert("Product name and SKU are required.");
@@ -64,11 +77,12 @@ export default function InventoryPage() {
 
     try {
       const productRef = await addDoc(collection(db, "inventory"), {
-        productName,
-        sku,
-        category,
-        currentStock: Number(currentStock),
-        minStock: Number(minStock),
+        productName: productName.trim(),
+        sku: sku.trim(),
+        hsnCode: hsnCode.trim(),
+        category: category.trim(),
+        currentStock: Number(currentStock) || 0,
+        minStock: Number(minStock) || 0,
         unitsSold: 0,
         unitsSampled: 0,
         createdAt: serverTimestamp(),
@@ -76,17 +90,12 @@ export default function InventoryPage() {
 
       await initializeStockMovementBaseline({
         productId: productRef.id,
-        productName,
-        startingStock: Number(currentStock),
+        productName: productName.trim(),
+        startingStock: Number(currentStock) || 0,
       });
 
       alert("Product added successfully!");
-
-      setProductName("");
-      setSku("");
-      setCategory("");
-      setCurrentStock("");
-      setMinStock("");
+      resetForm();
     } catch (error) {
       console.error("Error adding product:", error);
       alert("Could not add product.");
@@ -105,6 +114,10 @@ export default function InventoryPage() {
     batch.delete(doc(db, "inventory", id));
     batch.delete(doc(db, STOCK_MOVEMENT_COLLECTION, id));
     await batch.commit();
+
+    if (editingId === id) {
+      resetForm();
+    }
   } catch (error) {
     console.error("Error deleting product:", error);
     alert("Could not delete product.");
@@ -116,6 +129,7 @@ function startEditing(product: Product) {
 
   setProductName(product.productName);
   setSku(product.sku);
+  setHsnCode(product.hsnCode || "");
   setCategory(product.category);
   setCurrentStock(String(product.currentStock));
   setMinStock(String(product.minStock));
@@ -128,11 +142,13 @@ async function updateProduct() {
     const productRef = doc(db, "inventory", editingId);
 
     await updateDoc(productRef, {
-      productName,
-      sku,
-      category,
-      currentStock: Number(currentStock),
-      minStock: Number(minStock),
+      productName: productName.trim(),
+      sku: sku.trim(),
+      hsnCode: hsnCode.trim(),
+      category: category.trim(),
+      currentStock: Number(currentStock) || 0,
+      minStock: Number(minStock) || 0,
+      updatedAt: serverTimestamp(),
     });
 
     setProducts((prev) =>
@@ -140,24 +156,22 @@ async function updateProduct() {
         product.id === editingId
           ? {
               ...product,
-              productName,
-              sku,
-              category,
-              currentStock: Number(currentStock),
-              minStock: Number(minStock),
+              productName: productName.trim(),
+              sku: sku.trim(),
+              hsnCode: hsnCode.trim(),
+              category: category.trim(),
+              currentStock: Number(currentStock) || 0,
+              minStock: Number(minStock) || 0,
             }
           : product
       )
     );
 
-    setEditingId(null);
-    setProductName("");
-    setSku("");
-    setCategory("");
-    setCurrentStock("");
-    setMinStock("");
+    resetForm();
+    alert("Product updated successfully!");
   } catch (error) {
     console.error("Error updating product:", error);
+    alert("Could not update product.");
   }
 }
 
@@ -192,11 +206,13 @@ async function handleImport() {
       await updateDoc(productRef, {
         productName: String(row.productName ?? ""),
         sku: String(row.sku ?? ""),
+        hsnCode: String(row.hsnCode ?? row.hsn ?? ""),
         category: String(row.category ?? ""),
         currentStock: Number(row.currentStock ?? 0),
         minStock: Number(row.minStock ?? 0),
         unitsSold: Number(row.unitsSold ?? 0),
         unitsSampled: Number(row.unitsSampled ?? 0),
+        updatedAt: serverTimestamp(),
       });
 
       updated++;
@@ -259,6 +275,14 @@ async function handleImport() {
 
           <input
             type="text"
+            placeholder="HSN Code (Optional)"
+            value={hsnCode}
+            onChange={(e) => setHsnCode(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2"
+          />
+
+          <input
+            type="text"
             placeholder="Category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
@@ -308,6 +332,7 @@ async function handleImport() {
         <tr>
           <th className="px-6 py-3">Product</th>
           <th className="px-6 py-3">SKU</th>
+          <th className="px-6 py-3">HSN Code</th>
           <th className="px-6 py-3">Category</th>
           <th className="px-6 py-3">Stock</th>
           <th className="px-6 py-3">Minimum</th>
@@ -331,6 +356,8 @@ async function handleImport() {
               </td>
 
               <td className="px-6 py-4">{product.sku}</td>
+
+              <td className="px-6 py-4">{product.hsnCode || "—"}</td>
 
               <td className="px-6 py-4">
                 {product.category || "—"}

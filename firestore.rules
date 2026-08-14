@@ -65,11 +65,11 @@ service cloud.firestore {
 
       allow read: if isSignedIn();
 
-      // Staff can enter new sales.
-      allow create: if isAdmin() || isStaff();
+      // Staff can enter new sales and link invoices.
+      allow create, update: if isAdmin() || isStaff();
 
-      // Only admins can modify/delete an existing sale.
-      allow update, delete: if isAdmin();
+      // Only admins can delete an existing sale.
+      allow delete: if isAdmin();
     }
 
     // ==============================
@@ -81,10 +81,26 @@ service cloud.firestore {
       // Everyone logged in can view invoices.
       allow read: if isSignedIn();
 
-      // Staff can create new invoices.
+      // Staff and admins can create and update invoices (for recording payments, invoice status, and edits).
+      allow create, update: if isAdmin() || isStaff();
+
+      // Only admins can delete existing invoices.
+      allow delete: if isAdmin();
+    }
+
+    // ==============================
+    // PAYMENTS
+    // ==============================
+
+    match /payments/{document=**} {
+
+      // Everyone logged in can view payment records.
+      allow read: if isSignedIn();
+
+      // Admins and staff can record payments.
       allow create: if isAdmin() || isStaff();
 
-      // Only admins can modify/delete existing invoices.
+      // Only admins can modify or delete payment records.
       allow update, delete: if isAdmin();
     }
 
