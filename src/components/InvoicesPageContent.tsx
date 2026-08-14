@@ -98,6 +98,20 @@ type CustomerOption = {
   state?: string;
 };
 
+type RetailerOption = {
+  id: string;
+  name?: string;
+  storeName?: string;
+  city?: string;
+  state?: string;
+  address?: string;
+  location?: string;
+  phone?: string;
+  mobile?: string;
+  email?: string;
+  gstin?: string;
+};
+
 type SaleOption = {
   id: string;
   customer?: string;
@@ -226,6 +240,7 @@ export function InvoicesPageInner({
   const [allPayments, setAllPayments] = useState<PaymentRecord[]>([]);
   const [inventoryProducts, setInventoryProducts] = useState<InventoryProduct[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [retailers, setRetailers] = useState<RetailerOption[]>([]);
   const [salesOrders, setSalesOrders] = useState<SaleOption[]>([]);
 
   // Filters & Search
@@ -239,6 +254,8 @@ export function InvoicesPageInner({
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(getTodayDate());
   const [paymentTerms, setPaymentTerms] = useState("30 Days");
+  const [partyType, setPartyType] = useState<"customer" | "retailer">("customer");
+  const [selectedRetailerId, setSelectedRetailerId] = useState("");
   const [customDays, setCustomDays] = useState("");
   const [dueDate, setDueDate] = useState(() =>
     calculateDueDate(getTodayDate(), "30 Days")
@@ -306,34 +323,71 @@ export function InvoicesPageInner({
   }, []);
 
   // Load Customers
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(db, "customers"),
-      (snapshot) => {
-        const customerList = snapshot.docs.map((document) => {
-          const data = document.data();
-          return {
-            id: document.id,
-            name: String(data.name ?? ""),
-            phone: String(data.phone ?? ""),
-            email: String(data.email ?? ""),
-            city: String(data.city ?? ""),
-            address: String(data.address ?? ""),
-            billingAddress: String(data.billingAddress ?? ""),
-            shippingAddress: String(data.shippingAddress ?? ""),
-            gstin: String(data.gstin ?? ""),
-            paymentTerms: String(data.paymentTerms ?? ""),
-            state: String(data.state ?? ""),
-          } satisfies CustomerOption;
-        });
+useEffect(() => {
+  const unsubscribeCustomers = onSnapshot(
+    collection(db, "customers"),
+    (snapshot) => {
+      const customerList = snapshot.docs.map((document) => {
+        const data = document.data();
 
-        customerList.sort((a, b) => a.name.localeCompare(b.name));
-        setCustomers(customerList);
-      },
-      (error) => console.error("Error loading customers:", error)
-    );
-    return () => unsubscribe();
-  }, []);
+        return {
+          id: document.id,
+          name: String(data.name ?? ""),
+          phone: String(data.phone ?? ""),
+          email: String(data.email ?? ""),
+          city: String(data.city ?? ""),
+          address: String(data.address ?? ""),
+          billingAddress: String(data.billingAddress ?? ""),
+          shippingAddress: String(data.shippingAddress ?? ""),
+          gstin: String(data.gstin ?? ""),
+          paymentTerms: String(data.paymentTerms ?? ""),
+          state: String(data.state ?? ""),
+        } satisfies CustomerOption;
+      });
+
+      customerList.sort((a, b) => a.name.localeCompare(b.name));
+      setCustomers(customerList);
+    },
+    (error) => console.error("Error loading customers:", error)
+  );
+
+  const unsubscribeRetailers = onSnapshot(
+    collection(db, "retailers"),
+    (snapshot) => {
+      const retailerList = snapshot.docs.map((document) => {
+        const data = document.data();
+
+        return {
+          id: document.id,
+          name: String(data.name ?? ""),
+          storeName: String(data.storeName ?? ""),
+          city: String(data.city ?? ""),
+          state: String(data.state ?? ""),
+          address: String(data.address ?? ""),
+          location: String(data.location ?? ""),
+          phone: String(data.phone ?? ""),
+          mobile: String(data.mobile ?? ""),
+          email: String(data.email ?? ""),
+          gstin: String(data.gstin ?? ""),
+        } satisfies RetailerOption;
+      });
+
+      retailerList.sort((a, b) =>
+        (a.storeName || a.name || "").localeCompare(
+          b.storeName || b.name || ""
+        )
+      );
+
+      setRetailers(retailerList);
+    },
+    (error) => console.error("Error loading retailers:", error)
+  );
+
+  return () => {
+    unsubscribeCustomers();
+    unsubscribeRetailers();
+  };
+}, []);
 
   // Load Sales Orders
   useEffect(() => {
@@ -914,86 +968,113 @@ export function InvoicesPageInner({
   }
 
   async function saveInvoice() {
-    if (!validateForm()) return;
+  if (!validateForm()) return;
 
-    const invoice = getFormInvoice();
-    const validLineItems = invoice.lineItems.filter(
-      (item) => item.productId && item.quantity > 0
-    );
+  const invoice = getFormInvoice();
 
-    const isNew = !editingId;
-    const initialActivity = isNew
-      ? [createActivityRecord("Invoice Created", "User", `Initial total: ${formatCurrency(invoice.total)}`)]
-      : [createActivityRecord("Invoice Updated", "User", `Updated total: ${formatCurrency(invoice.total)}`), ...(invoice.activities || [])];
+  const validLineItems = invoice.lineItems.filter(
+    (item) => item.productId && item.quantity > 0
+  );
 
-    // Strip UI-only availableStock field so Firestore never sees it.
-    const firestoreLineItems = validLineItems.map(({ availableStock: _drop, ...rest }) => rest);
+  const isNew = !editingId;
 
-    const payload = sanitizeForFirestore({
-      invoiceNumber: invoice.invoiceNumber,
-      type: invoice.type,
-      invoiceDate: invoice.invoiceDate,
-      dueDate: invoice.dueDate ?? "",
-      paymentTerms: invoice.paymentTerms ?? "",
-      customerId: invoice.customerId ?? "",
-      salesOrderId: invoice.salesOrderId ?? "",
-      partyName: invoice.partyName,
-      partyAddress: invoice.partyAddress,
-      shippingAddress: invoice.shippingAddress ?? "",
-      partyPhone: invoice.partyPhone,
-      partyEmail: invoice.partyEmail,
-      partyGstin: invoice.partyGstin,
-      customerState: invoice.customerState ?? "",
-      lineItems: firestoreLineItems,
-      subtotal: invoice.subtotal,
-      discountAmount: invoice.discountAmount ?? 0,
-      taxableAmount: invoice.taxableAmount ?? 0,
-      taxType: invoice.taxType ?? "intra",
-      taxRate: invoice.taxRate,
-      cgstRate: invoice.cgstRate ?? 0,
-      cgstAmount: invoice.cgstAmount ?? 0,
-      sgstRate: invoice.sgstRate ?? 0,
-      sgstAmount: invoice.sgstAmount ?? 0,
-      igstRate: invoice.igstRate ?? 0,
-      igstAmount: invoice.igstAmount ?? 0,
-      taxAmount: invoice.taxAmount,
-      freightCharges: invoice.freightCharges ?? 0,
-      handlingCharges: invoice.handlingCharges ?? 0,
-      otherCharges: invoice.otherCharges ?? 0,
-      totalCharges: invoice.totalCharges ?? 0,
-      total: invoice.total,
-      amountPaid: invoice.amountPaid ?? 0,
-      balanceDue: invoice.balanceDue ?? invoice.total,
-      paymentStatus: invoice.paymentStatus ?? "Unpaid",
-      transporterName: invoice.transporterName ?? "",
-      vehicleNumber: invoice.vehicleNumber ?? "",
-      lrNumber: invoice.lrNumber ?? "",
-      ewayBillNumber: invoice.ewayBillNumber ?? "",
-      transportDate: invoice.transportDate ?? "",
-      destination: invoice.destination ?? "",
-      activities: initialActivity,
-      notes: invoice.notes,
-      status: invoice.status,
-    });
+  const initialActivity = isNew
+    ? [
+        createActivityRecord(
+          "Invoice Created",
+          "User",
+          `Initial total: ${formatCurrency(invoice.total)}`
+        ),
+      ]
+    : [
+        createActivityRecord(
+          "Invoice Updated",
+          "User",
+          `Updated total: ${formatCurrency(invoice.total)}`
+        ),
+        ...(invoice.activities || []),
+      ];
 
-    try {
-      if (editingId) {
-        await updateDoc(doc(db, "invoices", editingId), {
-          ...payload,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        const invoiceRef = doc(collection(db, "invoices"));
-        await createDirectInvoiceWithLinkedOrders(payload, invoiceRef);
-      }
+  const firestoreLineItems = validLineItems.map(
+    ({ availableStock: _drop, ...rest }) => rest
+  );
 
-      resetForm();
-      alert("Invoice saved successfully.");
-    } catch (error) {
-      console.error("Error saving invoice:", error);
-      alert(error instanceof Error ? error.message : "Could not save invoice.");
+  const payload = sanitizeForFirestore({
+    invoiceNumber: invoice.invoiceNumber,
+    type: invoice.type,
+    invoiceDate: invoice.invoiceDate,
+    dueDate: invoice.dueDate ?? "",
+    paymentTerms: invoice.paymentTerms ?? "",
+    customerId: invoice.customerId ?? "",
+    salesOrderId: invoice.salesOrderId ?? "",
+    partyName: invoice.partyName,
+    partyAddress: invoice.partyAddress,
+    shippingAddress: invoice.shippingAddress ?? "",
+    partyPhone: invoice.partyPhone,
+    partyEmail: invoice.partyEmail,
+    partyGstin: invoice.partyGstin,
+    customerState: invoice.customerState ?? "",
+    lineItems: firestoreLineItems,
+    subtotal: invoice.subtotal,
+    discountAmount: invoice.discountAmount ?? 0,
+    taxableAmount: invoice.taxableAmount ?? 0,
+    taxType: invoice.taxType ?? "intra",
+    taxRate: invoice.taxRate,
+    cgstRate: invoice.cgstRate ?? 0,
+    cgstAmount: invoice.cgstAmount ?? 0,
+    sgstRate: invoice.sgstRate ?? 0,
+    sgstAmount: invoice.sgstAmount ?? 0,
+    igstRate: invoice.igstRate ?? 0,
+    igstAmount: invoice.igstAmount ?? 0,
+    taxAmount: invoice.taxAmount,
+    freightCharges: invoice.freightCharges ?? 0,
+    handlingCharges: invoice.handlingCharges ?? 0,
+    otherCharges: invoice.otherCharges ?? 0,
+    totalCharges: invoice.totalCharges ?? 0,
+    total: invoice.total,
+    amountPaid: invoice.amountPaid ?? 0,
+    balanceDue: invoice.balanceDue ?? invoice.total,
+    paymentStatus: invoice.paymentStatus ?? "Unpaid",
+    transporterName: invoice.transporterName ?? "",
+    vehicleNumber: invoice.vehicleNumber ?? "",
+    lrNumber: invoice.lrNumber ?? "",
+    ewayBillNumber: invoice.ewayBillNumber ?? "",
+    transportDate: invoice.transportDate ?? "",
+    destination: invoice.destination ?? "",
+    activities: initialActivity,
+    notes: invoice.notes,
+    status: invoice.status,
+  });
+
+  try {
+    if (editingId) {
+      // Existing invoice: NEVER generate a new number.
+      await updateDoc(doc(db, "invoices", editingId), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      // New invoice: invoice number will be assigned atomically
+      // inside createDirectInvoiceWithLinkedOrders().
+      const invoiceRef = doc(collection(db, "invoices"));
+
+      await createDirectInvoiceWithLinkedOrders(
+        payload,
+        invoiceRef
+      );
     }
+
+    resetForm();
+    alert("Invoice saved successfully.");
+  } catch (error) {
+    console.error("Error saving invoice:", error);
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Could not save invoice."
+    );
   }
+}
 
   async function updateInvoiceStatus(invoice: Invoice, nextStatus: string) {
     try {
@@ -1329,47 +1410,177 @@ export function InvoicesPageInner({
         </div>
 
         {/* Master Selectors */}
-        <div className="mt-5 grid gap-4 md:grid-cols-2">
-          {type === "sales" && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                Customer Master Integration
-              </label>
-              <select
-                value={selectedCustomerId}
-                onChange={(e) => handleCustomerSelect(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="">-- Select Customer --</option>
-                {customers.map((cust) => (
-                  <option key={cust.id} value={cust.id}>
-                    {cust.name} {cust.city ? `(${cust.city})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+       <div className="mt-5 grid gap-4 md:grid-cols-2">
+  {type === "sales" && (
+    <>
+      {/* Party Type */}
+      <div>
+        <label className="mb-1 block text-xs font-medium text-gray-500">
+          Party Type
+        </label>
 
-          {type === "sales" && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-500">
-                Sales Order Integration
-              </label>
-              <select
-                value={selectedSalesOrderId}
-                onChange={(e) => handleSalesOrderSelect(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="">-- Select Sales Order --</option>
-                {salesOrders.map((so) => (
-                  <option key={so.id} value={so.id}>
-                    Order #{so.id.slice(0, 6)} — {so.customer || so.retailer || "Guest"} ({so.product} x {so.quantity}){so.invoiceId ? " [Invoiced]" : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
+        <select
+          value={partyType}
+          onChange={(e) => {
+            const nextType = e.target.value as "customer" | "retailer";
+
+            setPartyType(nextType);
+
+            // Clear the other selection
+            if (nextType === "customer") {
+              setSelectedRetailerId("");
+            } else {
+              setSelectedCustomerId("");
+            }
+
+            // Clear party details
+            setPartyName("");
+            setPartyAddress("");
+            setShippingAddress("");
+            setPartyPhone("");
+            setPartyEmail("");
+            setPartyGstin("");
+            setCustomerState("");
+          }}
+          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="customer">Customer</option>
+          <option value="retailer">Retailer</option>
+        </select>
+      </div>
+
+      {/* Customer / Retailer Master Integration */}
+      <div>
+        <label className="mb-1 block text-xs font-medium text-gray-500">
+          {partyType === "customer"
+            ? "Customer Master Integration"
+            : "Retailer Master Integration"}
+        </label>
+
+        {partyType === "customer" ? (
+          <select
+            value={selectedCustomerId}
+            onChange={(e) => handleCustomerSelect(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">-- Select Customer --</option>
+
+            {customers.map((cust) => (
+              <option key={cust.id} value={cust.id}>
+                {cust.name} {cust.city ? `(${cust.city})` : ""}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <select
+            value={selectedRetailerId}
+            onChange={(e) => {
+              const retailerId = e.target.value;
+
+              setSelectedRetailerId(retailerId);
+
+              const retailer = retailers.find(
+                (r) => r.id === retailerId
+              );
+
+              if (!retailer) {
+                setPartyName("");
+                setPartyAddress("");
+                setShippingAddress("");
+                setPartyPhone("");
+                setPartyEmail("");
+                setPartyGstin("");
+                setCustomerState("");
+                return;
+              }
+
+              setPartyName(
+                retailer.storeName ||
+                  retailer.name ||
+                  ""
+              );
+
+              setPartyAddress(
+                retailer.address ||
+                  retailer.location ||
+                  ""
+              );
+
+              setShippingAddress(
+                retailer.address ||
+                  retailer.location ||
+                  ""
+              );
+
+              setPartyPhone(
+                retailer.phone ||
+                  retailer.mobile ||
+                  ""
+              );
+
+              setPartyEmail(
+                retailer.email ||
+                  ""
+              );
+
+              setPartyGstin(
+                retailer.gstin ||
+                  ""
+              );
+
+              setCustomerState(
+                retailer.state ||
+                  ""
+              );
+            }}
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">-- Select Retailer --</option>
+
+            {retailers.map((retailer) => (
+              <option key={retailer.id} value={retailer.id}>
+                {retailer.storeName || retailer.name || "Unnamed Retailer"}
+                {retailer.city ? ` (${retailer.city})` : ""}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Sales Order Integration */}
+      <div className="md:col-span-2">
+        <label className="mb-1 block text-xs font-medium text-gray-500">
+          Sales Order Integration
+        </label>
+
+        <select
+          value={selectedSalesOrderId}
+          onChange={(e) => handleSalesOrderSelect(e.target.value)}
+          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="">-- Select Sales Order --</option>
+
+          {salesOrders
+            .filter((so) => {
+              if (partyType === "customer") {
+                return !!so.customer;
+              }
+
+              return !!so.retailer;
+            })
+            .map((so) => (
+              <option key={so.id} value={so.id}>
+                Order #{so.id.slice(0, 6)} —{" "}
+                {so.customer || so.retailer || "Guest"}{" "}
+                ({so.product} x {so.quantity})
+                {so.invoiceId ? " [Invoiced]" : ""}
+              </option>
+            ))}
+        </select>
+      </div>
+    </>
+  )}
+</div>
 
         {/* Header Controls */}
         <div className="mt-5 grid gap-4 md:grid-cols-4">

@@ -7,6 +7,8 @@ import {
   type DocumentReference,
 } from "firebase/firestore";
 
+import { generateInvoiceNumber } from "@/lib/invoices";
+
 import { auth, db } from "@/lib/firebase";
 import { applyStockAdjustmentInTransaction } from "@/lib/inventoryMovements";
 import type { InvoiceActivity, LineItem } from "@/lib/invoices";
@@ -170,6 +172,27 @@ export async function createDirectInvoiceWithLinkedOrders(
   await runTransaction(db, async (transaction) => {
     const sourceOrderIds: string[] = [];
 
+    // Persistent invoice counter. This is the source of truth for new
+    // invoice numbers. The counter is read and updated inside the same
+    // Firestore transaction so concurrent users cannot receive the same
+    // invoice number.
+    const counterRef = doc(db, "settings", "invoiceCounters");
+    const counterSnap = await transaction.get(counterRef);
+    const counterData = counterSnap.exists() ? counterSnap.data() : {};
+
+    const counterField =
+      payload.type === "sales" ? "salesNext" : "purchaseNext";
+
+    const currentSequence = Math.max(
+      1,
+      Number(counterData[counterField] ?? 1)
+    );
+
+    const generatedInvoiceNumber = generateInvoiceNumber(
+      payload.type,
+      currentSequence
+    );
+
     if (payload.type === "sales") {
       const partyType = parties.customerId
         ? "customer"
@@ -180,84 +203,46 @@ export async function createDirectInvoiceWithLinkedOrders(
       const customerName = payload.partyName.trim();
       const customerUpdates = new Map<string, CustomerTotalsDelta>();
 
-      // Check if linked to an existing Sales Order
+      // ============================================================
+      // PHASE 1: READ EVERYTHING NEEDED BY THE TRANSACTION
+      // Firestore requires every transaction read to happen before
+      // any transaction write.
+      // ============================================================
+
+      let existingSaleRef: DocumentReference | null = null;
+      let existingSaleSnap: Awaited<ReturnType<typeof transaction.get>> | null =
+        null;
+
       if (payload.salesOrderId) {
-        const existingSaleRef = doc(db, "sales", payload.salesOrderId);
-        const existingSaleSnap = await transaction.get(existingSaleRef);
-
-        if (existingSaleSnap.exists()) {
-          const existingData = existingSaleSnap.data() ?? {};
-          const isAlreadyAdjusted = existingData.inventoryAdjusted === true;
-
-          if (!isAlreadyAdjusted) {
-            // Adjust inventory if it wasn't adjusted yet
-            for (const item of validLineItems) {
-              const inventoryRef = doc(db, "inventory", item.productId);
-              const inventorySnapshot = await transaction.get(inventoryRef);
-
-              if (inventorySnapshot.exists()) {
-                const inventoryData = inventorySnapshot.data() ?? {};
-                const currentStock = Number(inventoryData.currentStock ?? 0);
-                if (currentStock < item.quantity) {
-                  throw new Error(
-                    `Insufficient stock for product "${item.description}". Requested: ${item.quantity}, Available: ${currentStock}.`
-                  );
-                }
-                const movementRef = doc(collection(db, "inventoryMovements"));
-                applyStockAdjustmentInTransaction(
-                  transaction,
-                  inventoryRef,
-                  inventoryData,
-                  movementRef,
-                  {
-                    productId: item.productId,
-                    productName: item.description,
-                    quantityChange: -item.quantity,
-                    movementType: "Sale",
-                    relatedDocumentId: existingSaleRef.id,
-                    relatedCollection: "sales",
-                    performedBy,
-                    unitsSoldDelta: item.quantity,
-                  }
-                );
-              }
-            }
-          }
-
-          transaction.update(existingSaleRef, {
-            invoiceId: invoiceRef.id,
-            inventoryAdjusted: true,
-            gstin: payload.partyGstin,
-            taxRate: payload.taxRate,
-            updatedAt: serverTimestamp(),
-          });
-
-          sourceOrderIds.push(payload.salesOrderId);
-        }
+        existingSaleRef = doc(db, "sales", payload.salesOrderId);
+        existingSaleSnap = await transaction.get(existingSaleRef);
       }
 
-      // If no existing sales order was linked, create new sales records & adjust inventory
-      if (sourceOrderIds.length === 0) {
+      const inventoryRefs = validLineItems.map((item) =>
+        doc(db, "inventory", item.productId)
+      );
+
+      const inventorySnapshots = [];
+      for (const inventoryRef of inventoryRefs) {
+        inventorySnapshots.push(await transaction.get(inventoryRef));
+      }
+
+      const hasExistingSalesOrder =
+        !!existingSaleSnap && existingSaleSnap.exists();
+
+      const existingSaleData: Record<string, unknown> =
+        hasExistingSalesOrder
+          ? (existingSaleSnap!.data() as Record<string, unknown> | undefined) ?? {}
+          : {};
+
+      const isAlreadyAdjusted =
+        existingSaleData.inventoryAdjusted === true;
+
+      // Read customer totals BEFORE any writes. Only direct invoice-created
+      // sales need these totals; converting an existing sales order should not
+      // count the same order twice.
+      if (!hasExistingSalesOrder) {
         for (const item of validLineItems) {
-          const inventoryRef = doc(db, "inventory", item.productId);
-          const inventorySnapshot = await transaction.get(inventoryRef);
-
-          if (!inventorySnapshot.exists()) {
-            throw new Error(
-              `Inventory product "${item.description}" no longer exists.`
-            );
-          }
-
-          const inventoryData = inventorySnapshot.data() ?? {};
-          const currentStock = Number(inventoryData.currentStock ?? 0);
-          if (currentStock < item.quantity) {
-            throw new Error(
-              `Insufficient stock for product "${item.description}". Requested: ${item.quantity}, Available: ${currentStock}.`
-            );
-          }
-
-          const saleRef = doc(collection(db, "sales"));
-          const movementRef = doc(collection(db, "inventoryMovements"));
           const saleState: SalePartyState = {
             partyType,
             partyId,
@@ -270,6 +255,107 @@ export async function createDirectInvoiceWithLinkedOrders(
           mergeCustomerUpdates(
             customerUpdates,
             computeCustomerTotalsUpdates({}, saleState)
+          );
+        }
+      }
+
+      let customerTotalsReadData: {
+        customerRefs: Awaited<
+          ReturnType<typeof readCustomerTotalsSnapshots>
+        >["customerRefs"];
+        snapshots: Awaited<
+          ReturnType<typeof readCustomerTotalsSnapshots>
+        >["snapshots"];
+      } | null = null;
+
+      if (customerUpdates.size > 0) {
+        customerTotalsReadData = await readCustomerTotalsSnapshots(
+          transaction,
+          customerUpdates
+        );
+      }
+
+      // ============================================================
+      // PHASE 2: VALIDATE EVERYTHING BEFORE WRITING
+      // ============================================================
+
+      for (let i = 0; i < validLineItems.length; i++) {
+        const item = validLineItems[i];
+        const inventorySnapshot = inventorySnapshots[i];
+
+        if (!inventorySnapshot.exists()) {
+          throw new Error(
+            `Inventory product "${item.description}" no longer exists.`
+          );
+        }
+
+        const inventoryData = inventorySnapshot.data() ?? {};
+        const currentStock = Number(inventoryData.currentStock ?? 0);
+
+        if (payload.type === "sales" && currentStock < item.quantity) {
+          throw new Error(
+            `Insufficient stock for product "${item.description}". Requested: ${item.quantity}, Available: ${currentStock}.`
+          );
+        }
+      }
+
+      // ============================================================
+      // PHASE 3: ALL WRITES
+      // No transaction.get() is allowed below this point.
+      // ============================================================
+
+      if (hasExistingSalesOrder) {
+        if (!isAlreadyAdjusted) {
+          for (let i = 0; i < validLineItems.length; i++) {
+            const item = validLineItems[i];
+            const inventoryRef = inventoryRefs[i];
+            const inventorySnapshot = inventorySnapshots[i];
+            const inventoryData = inventorySnapshot.data() ?? {};
+
+            const movementRef = doc(
+              collection(db, "inventoryMovements")
+            );
+
+            applyStockAdjustmentInTransaction(
+              transaction,
+              inventoryRef,
+              inventoryData,
+              movementRef,
+              {
+                productId: item.productId,
+                productName: item.description,
+                quantityChange: -item.quantity,
+                movementType: "Sale",
+                relatedDocumentId: existingSaleRef!.id,
+                relatedCollection: "sales",
+                performedBy,
+                unitsSoldDelta: item.quantity,
+              }
+            );
+          }
+        }
+
+        transaction.update(existingSaleRef!, {
+          invoiceId: invoiceRef.id,
+          inventoryAdjusted: true,
+          gstin: payload.partyGstin,
+          taxRate: payload.taxRate,
+          updatedAt: serverTimestamp(),
+        });
+
+        sourceOrderIds.push(payload.salesOrderId!);
+      } else {
+        // No existing sales order: create sales records directly from
+        // the invoice and adjust inventory.
+        for (let i = 0; i < validLineItems.length; i++) {
+          const item = validLineItems[i];
+          const inventoryRef = inventoryRefs[i];
+          const inventorySnapshot = inventorySnapshots[i];
+          const inventoryData = inventorySnapshot.data() ?? {};
+
+          const saleRef = doc(collection(db, "sales"));
+          const movementRef = doc(
+            collection(db, "inventoryMovements")
           );
 
           const stockResult = applyStockAdjustmentInTransaction(
@@ -292,8 +378,10 @@ export async function createDirectInvoiceWithLinkedOrders(
           transaction.set(saleRef, {
             partyType,
             partyId,
-            customer: partyType === "customer" ? customerName : "",
-            retailer: partyType === "retailer" ? customerName : "",
+            customer:
+              partyType === "customer" ? customerName : "",
+            retailer:
+              partyType === "retailer" ? customerName : "",
             product: item.description,
             productId: item.productId,
             quantity: item.quantity,
@@ -301,7 +389,10 @@ export async function createDirectInvoiceWithLinkedOrders(
             previousStock: stockResult.previousStock,
             saleDate: payload.invoiceDate,
             status: SALE_STOCK_STATUS,
-            notes: [payload.notes, `Created from invoice ${payload.invoiceNumber}`]
+            notes: [
+              payload.notes,
+              `Created from invoice ${generatedInvoiceNumber}`,
+            ]
               .filter(Boolean)
               .join("\n"),
             gstin: payload.partyGstin,
@@ -315,47 +406,77 @@ export async function createDirectInvoiceWithLinkedOrders(
           sourceOrderIds.push(saleRef.id);
         }
 
-        if (customerUpdates.size > 0) {
-          const { customerRefs, snapshots } = await readCustomerTotalsSnapshots(
-            transaction,
-            customerUpdates
-          );
-
+        // Customer reads were completed in Phase 1, so this is now a write.
+        if (customerUpdates.size > 0 && customerTotalsReadData) {
           writeCustomerTotalsUpdates(
             transaction,
-            customerRefs,
-            snapshots,
+            customerTotalsReadData.customerRefs,
+            customerTotalsReadData.snapshots,
             customerUpdates
           );
         }
       }
 
-      transaction.set(invoiceRef, sanitizeForFirestore({
-        ...payload,
-        lineItems: toFirestoreLineItems(validLineItems),
-        inventoryAdjusted: false,
-        sourceOrderId: payload.salesOrderId || (sourceOrderIds[0] ?? ""),
-        sourceOrderIds,
-        sourceOrderCollection: "sales",
-        createdAt: serverTimestamp(),
-      }));
+      transaction.set(counterRef, {
+        [counterField]: currentSequence + 1,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+
+      transaction.set(
+        invoiceRef,
+        sanitizeForFirestore({
+          ...payload,
+          invoiceNumber: generatedInvoiceNumber,
+          lineItems: toFirestoreLineItems(validLineItems),
+          inventoryAdjusted: false,
+          sourceOrderId:
+            payload.salesOrderId || (sourceOrderIds[0] ?? ""),
+          sourceOrderIds,
+          sourceOrderCollection: "sales",
+          createdAt: serverTimestamp(),
+        })
+      );
 
       return;
     }
 
-    for (const item of validLineItems) {
-      const inventoryRef = doc(db, "inventory", item.productId);
-      const inventorySnapshot = await transaction.get(inventoryRef);
+    // ============================================================
+    // PURCHASE INVOICE
+    // ============================================================
+
+    // Phase 1: read all inventory documents first.
+    const inventoryRefs = validLineItems.map((item) =>
+      doc(db, "inventory", item.productId)
+    );
+
+    const inventorySnapshots = [];
+    for (const inventoryRef of inventoryRefs) {
+      inventorySnapshots.push(await transaction.get(inventoryRef));
+    }
+
+    // Phase 2: validate all inventory before any write.
+    for (let i = 0; i < validLineItems.length; i++) {
+      const item = validLineItems[i];
+      const inventorySnapshot = inventorySnapshots[i];
 
       if (!inventorySnapshot.exists()) {
         throw new Error(
           `Inventory product "${item.description}" no longer exists.`
         );
       }
+    }
 
+    // Phase 3: all purchase writes.
+    for (let i = 0; i < validLineItems.length; i++) {
+      const item = validLineItems[i];
+      const inventoryRef = inventoryRefs[i];
+      const inventorySnapshot = inventorySnapshots[i];
       const inventoryData = inventorySnapshot.data() ?? {};
+
       const purchaseRef = doc(collection(db, "purchases"));
-      const movementRef = doc(collection(db, "inventoryMovements"));
+      const movementRef = doc(
+        collection(db, "inventoryMovements")
+      );
       const unit = normalizePurchaseUnit(item.unit);
 
       applyStockAdjustmentInTransaction(
@@ -384,7 +505,10 @@ export async function createDirectInvoiceWithLinkedOrders(
         unit,
         purchaseDate: payload.invoiceDate,
         status: PURCHASE_STOCK_STATUS,
-        notes: [payload.notes, `Created from invoice ${payload.invoiceNumber}`]
+        notes: [
+          payload.notes,
+          `Created from invoice ${generatedInvoiceNumber}`,
+        ]
           .filter(Boolean)
           .join("\n"),
         gstin: payload.partyGstin,
@@ -398,14 +522,23 @@ export async function createDirectInvoiceWithLinkedOrders(
       sourceOrderIds.push(purchaseRef.id);
     }
 
-    transaction.set(invoiceRef, sanitizeForFirestore({
-      ...payload,
-      lineItems: toFirestoreLineItems(validLineItems),
-      inventoryAdjusted: false,
-      sourceOrderId: sourceOrderIds[0] ?? "",
-      sourceOrderIds,
-      sourceOrderCollection: "purchases",
-      createdAt: serverTimestamp(),
-    }));
+    transaction.set(counterRef, {
+      [counterField]: currentSequence + 1,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
+    transaction.set(
+      invoiceRef,
+      sanitizeForFirestore({
+        ...payload,
+        invoiceNumber: generatedInvoiceNumber,
+        lineItems: toFirestoreLineItems(validLineItems),
+        inventoryAdjusted: false,
+        sourceOrderId: sourceOrderIds[0] ?? "",
+        sourceOrderIds,
+        sourceOrderCollection: "purchases",
+        createdAt: serverTimestamp(),
+      })
+    );
   });
 }

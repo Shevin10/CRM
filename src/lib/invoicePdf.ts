@@ -18,14 +18,30 @@ import {
   getStandardTableStyles,
 } from "@/lib/pdfDocument";
 
+/**
+ * Generates the SIRIK sales/purchase invoice PDF.
+ *
+ * Layout follows the reference SIRIK document:
+ * - SIRIK branded header
+ * - Document title + invoice metadata
+ * - Bill To / Ship To + Company information
+ * - Itemized tax-invoice table
+ * - GST/totals block
+ * - Notes / Terms
+ * - Payment information
+ * - Page number footer
+ */
 export async function downloadInvoicePdf(invoice: Invoice) {
   const doc = createBrandedPdf(`${invoice.invoiceNumber} - SIRIK`);
   const isSales = invoice.type === "sales";
+
   const title = isSales ? "TAX INVOICE" : "PURCHASE INVOICE";
   const partyLabel = isSales ? "Bill To" : "Vendor";
-
   const paymentStatus = invoice.paymentStatus || "Unpaid";
 
+  // ------------------------------------------------------------
+  // HEADER
+  // ------------------------------------------------------------
   await drawPdfHeader(doc, {
     documentTitle: title,
     documentMeta: [
@@ -38,100 +54,208 @@ export async function downloadInvoicePdf(invoice: Invoice) {
     ].filter(Boolean),
   });
 
+  // ------------------------------------------------------------
+  // BILL TO / SHIP TO / COMPANY
+  // ------------------------------------------------------------
   drawSectionTitle(doc, partyLabel, 14, 52);
-  let partyEndY = drawInfoBlock(doc, 14, 58, 85, [
+
+  const partyLines = [
     invoice.partyName || "—",
-    invoice.partyAddress,
-    invoice.shippingAddress ? `Ship To: ${invoice.shippingAddress}` : "",
+    invoice.partyAddress || "—",
     invoice.partyPhone ? `Phone: ${invoice.partyPhone}` : "",
     invoice.partyEmail ? `Email: ${invoice.partyEmail}` : "",
     invoice.partyGstin ? `GSTIN: ${invoice.partyGstin}` : "",
-  ]);
+  ].filter(Boolean);
 
-  drawSectionTitle(doc, "Company", 115, 52);
-  let companyEndY = drawInfoBlock(doc, 115, 58, 80, [
+  let partyEndY = drawInfoBlock(doc, 14, 58, 82, partyLines);
+
+  // Put shipping information directly below Bill To when available.
+  if (isSales && invoice.shippingAddress) {
+    const shipStartY = partyEndY + 3;
+    drawSectionTitle(doc, "Ship To", 14, shipStartY);
+    partyEndY = drawInfoBlock(doc, 14, shipStartY + 6, 82, [
+      invoice.shippingAddress,
+    ]);
+  }
+
+  drawSectionTitle(doc, "Company", 108, 52);
+
+  const companyLines = [
     COMPANY.name,
     COMPANY.tagline,
     COMPANY.address,
     COMPANY.phone ? `Phone: ${COMPANY.phone}` : "",
     COMPANY.email ? `Email: ${COMPANY.email}` : "",
     COMPANY.gstin ? `GSTIN: ${COMPANY.gstin}` : "",
-  ]);
+  ].filter(Boolean);
+
+  const companyEndY = drawInfoBlock(doc, 108, 58, 87, companyLines);
 
   let topSectionEndY = Math.max(partyEndY, companyEndY);
 
-  // Optional Transport / E-Way Bill Details
-  const hasTransport =
+  // ------------------------------------------------------------
+  // TRANSPORT / E-WAY BILL
+  // ------------------------------------------------------------
+  const hasTransport = Boolean(
     invoice.transporterName ||
-    invoice.vehicleNumber ||
-    invoice.lrNumber ||
-    invoice.ewayBillNumber ||
-    invoice.transportDate ||
-    invoice.destination;
+      invoice.vehicleNumber ||
+      invoice.lrNumber ||
+      invoice.ewayBillNumber ||
+      invoice.transportDate ||
+      invoice.destination
+  );
 
   if (hasTransport) {
-    topSectionEndY += 6;
-    drawSectionTitle(doc, "Transport & E-Way Bill Details", 14, topSectionEndY);
-    topSectionEndY = drawInfoBlock(doc, 14, topSectionEndY + 6, 180, [
-      [
-        invoice.transporterName ? `Transporter: ${invoice.transporterName}` : "",
-        invoice.vehicleNumber ? `Vehicle No: ${invoice.vehicleNumber}` : "",
-        invoice.lrNumber ? `LR No: ${invoice.lrNumber}` : "",
-        invoice.ewayBillNumber ? `E-Way Bill: ${invoice.ewayBillNumber}` : "",
-        invoice.transportDate ? `Date: ${formatDate(invoice.transportDate)}` : "",
-        invoice.destination ? `Destination: ${invoice.destination}` : "",
-      ]
-        .filter(Boolean)
-        .join(" | "),
-    ]);
+    topSectionEndY += 7;
+
+    drawSectionTitle(
+      doc,
+      "Transport & E-Way Bill Details",
+      14,
+      topSectionEndY
+    );
+
+    const transportLines = [
+      invoice.transporterName
+        ? `Transporter: ${invoice.transporterName}`
+        : "",
+      invoice.vehicleNumber ? `Vehicle No: ${invoice.vehicleNumber}` : "",
+      invoice.lrNumber ? `LR No: ${invoice.lrNumber}` : "",
+      invoice.ewayBillNumber
+        ? `E-Way Bill: ${invoice.ewayBillNumber}`
+        : "",
+      invoice.transportDate
+        ? `Date: ${formatDate(invoice.transportDate)}`
+        : "",
+      invoice.destination ? `Destination: ${invoice.destination}` : "",
+    ].filter(Boolean);
+
+    topSectionEndY = drawInfoBlock(
+      doc,
+      14,
+      topSectionEndY + 6,
+      181,
+      [transportLines.join("  |  ")]
+    );
   }
 
+  // ------------------------------------------------------------
+  // ITEM TABLE
+  // ------------------------------------------------------------
   const hasHsn = invoice.lineItems.some((item) => Boolean(item.hsnCode));
-  const hasDisc = invoice.lineItems.some((item) => Boolean(item.discountPercent));
+  const hasDisc = invoice.lineItems.some(
+    (item) => Number(item.discountPercent ?? 0) > 0
+  );
 
   const headRow = ["#", "Description", "SKU"];
+
   if (hasHsn) headRow.push("HSN");
+
   headRow.push("Qty", "Rate");
+
   if (hasDisc) headRow.push("Disc %");
+
   headRow.push("Amount");
+
+  const body = invoice.lineItems.map((item, index) => {
+    const row = [
+      String(index + 1),
+      item.description || "—",
+      item.sku || "—",
+    ];
+
+    if (hasHsn) {
+      row.push(item.hsnCode || "—");
+    }
+
+    row.push(
+      invoice.type === "purchase" && item.unit
+        ? formatQuantityWithUnit(item.quantity, item.unit)
+        : formatNumberForPdf(item.quantity)
+    );
+
+    row.push(formatCurrencyForPdf(item.rate));
+
+    if (hasDisc) {
+      row.push(
+        Number(item.discountPercent ?? 0) > 0
+          ? `${item.discountPercent}%`
+          : "—"
+      );
+    }
+
+    row.push(formatCurrencyForPdf(item.amount));
+
+    return row;
+  });
 
   autoTable(doc, {
     ...getStandardTableStyles(),
-    startY: Math.max(topSectionEndY + 8, 95),
+
+    // Reference document places the item table after the party details.
+    startY: Math.max(topSectionEndY + 10, 96),
+
     head: [headRow],
-    body: invoice.lineItems.map((item, index) => {
-      const row = [
-        String(index + 1),
-        item.description || "—",
-        item.sku || "—",
-      ];
-      if (hasHsn) row.push(item.hsnCode || "—");
-      row.push(
-        invoice.type === "purchase" && item.unit
-          ? formatQuantityWithUnit(item.quantity, item.unit)
-          : formatNumberForPdf(item.quantity),
-        formatCurrencyForPdf(item.rate)
-      );
-      if (hasDisc) row.push(item.discountPercent ? `${item.discountPercent}%` : "—");
-      row.push(formatCurrencyForPdf(item.amount));
-      return row;
-    }),
+    body,
+
+    // SIRIK-style dark blue header.
     headStyles: {
       fillColor: [26, 35, 126],
       textColor: 255,
       fontStyle: "bold",
-      fontSize: 9,
+      fontSize: 8.5,
       cellPadding: 3,
       halign: "left",
+      valign: "middle",
+    },
+
+    bodyStyles: {
+      fontSize: 8.5,
+      cellPadding: 3,
+      valign: "middle",
+      textColor: [35, 35, 35],
+    },
+
+    alternateRowStyles: {
+      fillColor: [246, 248, 252],
+    },
+
+    columnStyles: {
+      0: { cellWidth: 9, halign: "center" },
+      1: { cellWidth: hasDisc ? 43 : 48 },
+      2: { cellWidth: 25 },
+      ...(hasHsn ? { 3: { cellWidth: 23 } } : {}),
+    },
+
+    theme: "grid",
+
+    styles: {
+      lineColor: [210, 215, 225],
+      lineWidth: 0.25,
+    },
+
+    margin: {
+      left: 14,
+      right: 14,
     },
   });
 
   const finalY =
-    (doc as typeof doc & { lastAutoTable?: { finalY: number } }).lastAutoTable
-      ?.finalY ?? 120;
+    (doc as typeof doc & { lastAutoTable?: { finalY: number } })
+      .lastAutoTable?.finalY ?? 120;
 
-  const totalsItems: Array<{ label: string; value: string; emphasis?: boolean }> = [
-    { label: "Subtotal", value: formatCurrencyForPdf(invoice.subtotal) },
+  // ------------------------------------------------------------
+  // TAX + TOTALS
+  // ------------------------------------------------------------
+  const totalsItems: Array<{
+    label: string;
+    value: string;
+    emphasis?: boolean;
+  }> = [
+    {
+      label: "Subtotal",
+      value: formatCurrencyForPdf(invoice.subtotal),
+    },
   ];
 
   if (invoice.discountAmount && invoice.discountAmount > 0) {
@@ -139,31 +263,46 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       label: "Invoice Discount",
       value: `- ${formatCurrencyForPdf(invoice.discountAmount)}`,
     });
+
     totalsItems.push({
       label: "Taxable Amount",
-      value: formatCurrencyForPdf(invoice.taxableAmount ?? (invoice.subtotal - invoice.discountAmount)),
+      value: formatCurrencyForPdf(
+        invoice.taxableAmount ??
+          (invoice.subtotal - invoice.discountAmount)
+      ),
     });
   }
 
-  if (invoice.taxType === "inter" || (invoice.igstAmount && invoice.igstAmount > 0)) {
+  // Prefer the explicit tax type stored on the invoice.
+  if (
+    invoice.taxType === "inter" ||
+    (invoice.igstAmount !== undefined && invoice.igstAmount > 0)
+  ) {
     const rate = invoice.igstRate ?? invoice.taxRate;
-    const amt = invoice.igstAmount ?? invoice.taxAmount;
+    const amount = invoice.igstAmount ?? invoice.taxAmount;
+
     totalsItems.push({
       label: `IGST (${rate}%)`,
-      value: formatCurrencyForPdf(amt),
+      value: formatCurrencyForPdf(amount),
     });
-  } else if (invoice.taxType === "intra" || (invoice.cgstAmount && invoice.cgstAmount > 0)) {
-    const cgstR = invoice.cgstRate ?? invoice.taxRate / 2;
-    const cgstA = invoice.cgstAmount ?? invoice.taxAmount / 2;
-    const sgstR = invoice.sgstRate ?? invoice.taxRate / 2;
-    const sgstA = invoice.sgstAmount ?? invoice.taxAmount / 2;
+  } else if (
+    invoice.taxType === "intra" ||
+    (invoice.cgstAmount !== undefined && invoice.cgstAmount > 0)
+  ) {
+    const cgstRate = invoice.cgstRate ?? invoice.taxRate / 2;
+    const cgstAmount = invoice.cgstAmount ?? invoice.taxAmount / 2;
+
+    const sgstRate = invoice.sgstRate ?? invoice.taxRate / 2;
+    const sgstAmount = invoice.sgstAmount ?? invoice.taxAmount / 2;
+
     totalsItems.push({
-      label: `CGST (${cgstR}%)`,
-      value: formatCurrencyForPdf(cgstA),
+      label: `CGST (${cgstRate}%)`,
+      value: formatCurrencyForPdf(cgstAmount),
     });
+
     totalsItems.push({
-      label: `SGST (${sgstR}%)`,
-      value: formatCurrencyForPdf(sgstA),
+      label: `SGST (${sgstRate}%)`,
+      value: formatCurrencyForPdf(sgstAmount),
     });
   } else {
     totalsItems.push({
@@ -178,12 +317,14 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       value: formatCurrencyForPdf(invoice.freightCharges),
     });
   }
+
   if (invoice.handlingCharges && invoice.handlingCharges > 0) {
     totalsItems.push({
       label: "Handling Charges",
       value: formatCurrencyForPdf(invoice.handlingCharges),
     });
   }
+
   if (invoice.otherCharges && invoice.otherCharges > 0) {
     totalsItems.push({
       label: "Other Charges",
@@ -202,32 +343,74 @@ export async function downloadInvoicePdf(invoice: Invoice) {
       label: "Amount Paid",
       value: formatCurrencyForPdf(invoice.amountPaid),
     });
+
     totalsItems.push({
       label: "Balance Due",
-      value: formatCurrencyForPdf(invoice.balanceDue ?? (invoice.total - invoice.amountPaid)),
+      value: formatCurrencyForPdf(
+        invoice.balanceDue ??
+          (invoice.total - invoice.amountPaid)
+      ),
       emphasis: true,
     });
   }
 
   let totalsY = drawTotalsBlock(doc, finalY + 8, totalsItems);
 
+  // ------------------------------------------------------------
+  // NOTES / TERMS
+  // ------------------------------------------------------------
   if (invoice.notes) {
-    totalsY += 6;
-    drawSectionTitle(doc, "Notes / Terms", 14, totalsY);
-    drawInfoBlock(doc, 14, totalsY + 6, 180, [invoice.notes]);
+    totalsY += 7;
+
+    drawSectionTitle(doc, "Terms & Conditions / Notes", 14, totalsY);
+
+    const notesEndY = drawInfoBlock(
+      doc,
+      14,
+      totalsY + 6,
+      181,
+      invoice.notes
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+    );
+
+    totalsY = Math.max(totalsY, notesEndY);
   }
 
-  totalsY += 18;
-  drawSectionTitle(doc, "Payment Information & Bank Details", 14, totalsY);
-  drawInfoBlock(doc, 14, totalsY + 6, 180, [
+  // ------------------------------------------------------------
+  // PAYMENT INFORMATION
+  // ------------------------------------------------------------
+  totalsY += 12;
+
+  drawSectionTitle(
+    doc,
+    "Payment Information & Bank Details",
+    14,
+    totalsY
+  );
+
+  drawInfoBlock(doc, 14, totalsY + 6, 181, [
     "Please reference the invoice number on all payments.",
-    invoice.paymentTerms ? `Terms: ${invoice.paymentTerms}.` : "",
+    invoice.paymentTerms
+      ? `Terms: ${invoice.paymentTerms}.`
+      : "Payment terms as agreed.",
     invoice.dueDate
       ? `Payment due by ${formatDate(invoice.dueDate)}.`
-      : "Payment terms as agreed.",
-    COMPANY.phone ? `For payment queries, contact ${COMPANY.phone} or ${COMPANY.email}` : "",
+      : "",
+    COMPANY.phone
+      ? `For payment queries, contact ${COMPANY.phone}${
+          COMPANY.email ? ` or ${COMPANY.email}` : ""
+        }`
+      : COMPANY.email
+        ? `For payment queries, contact ${COMPANY.email}`
+        : "",
   ].filter(Boolean));
 
+  // ------------------------------------------------------------
+  // FOOTER
+  // ------------------------------------------------------------
   addPageNumbers(doc);
+
   doc.save(`${invoice.invoiceNumber}.pdf`);
 }

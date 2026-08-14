@@ -23,7 +23,8 @@ type Retailer = {
   contactPerson: string;
   phone: string;
   email: string;
-  location: string;
+  address: string;
+  gstin: string;
   retailerType: string;
   status: string;
   lastContacted: string;
@@ -37,7 +38,8 @@ export default function RetailPage() {
   const [contactPerson, setContactPerson] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [location, setLocation] = useState("");
+  const [address, setAddress] = useState("");
+  const [gstin, setGstin] = useState("");
   const [retailerType, setRetailerType] = useState("Supermarket");
   const [status, setStatus] = useState("Lead");
   const [lastContacted, setLastContacted] = useState("");
@@ -48,10 +50,24 @@ export default function RetailPage() {
     const unsubscribe = onSnapshot(
       collection(db, "retailers"),
       (snapshot) => {
-        const retailerList = snapshot.docs.map((document) => ({
-          id: document.id,
-          ...document.data(),
-        })) as Retailer[];
+        const retailerList = snapshot.docs.map((document) => {
+          const data = document.data();
+
+          return {
+            id: document.id,
+            storeName: String(data.storeName ?? ""),
+            contactPerson: String(data.contactPerson ?? ""),
+            phone: String(data.phone ?? ""),
+            email: String(data.email ?? ""),
+            // Keep compatibility with older records that used "location".
+            address: String(data.address ?? data.location ?? ""),
+            gstin: String(data.gstin ?? ""),
+            retailerType: String(data.retailerType ?? ""),
+            status: String(data.status ?? ""),
+            lastContacted: String(data.lastContacted ?? ""),
+            notes: String(data.notes ?? ""),
+          };
+        });
 
         setRetailers(retailerList);
       },
@@ -68,7 +84,8 @@ export default function RetailPage() {
     setContactPerson("");
     setPhone("");
     setEmail("");
-    setLocation("");
+    setAddress("");
+    setGstin("");
     setRetailerType("Supermarket");
     setStatus("Lead");
     setLastContacted("");
@@ -88,7 +105,8 @@ export default function RetailPage() {
         contactPerson: contactPerson.trim(),
         phone: phone.trim(),
         email: email.trim(),
-        location: location.trim(),
+        address: address.trim(),
+        gstin: gstin.trim().toUpperCase(),
         retailerType,
         status,
         lastContacted,
@@ -109,7 +127,8 @@ export default function RetailPage() {
     setContactPerson(retailer.contactPerson);
     setPhone(retailer.phone);
     setEmail(retailer.email);
-    setLocation(retailer.location);
+    setAddress(retailer.address);
+    setGstin(retailer.gstin);
     setRetailerType(retailer.retailerType);
     setStatus(retailer.status);
     setLastContacted(retailer.lastContacted);
@@ -132,7 +151,8 @@ export default function RetailPage() {
         contactPerson: contactPerson.trim(),
         phone: phone.trim(),
         email: email.trim(),
-        location: location.trim(),
+        address: address.trim(),
+        gstin: gstin.trim().toUpperCase(),
         retailerType,
         status,
         lastContacted,
@@ -195,7 +215,8 @@ export default function RetailPage() {
           contactPerson: String(row.contactPerson ?? ""),
           phone: String(row.phone ?? ""),
           email: String(row.email ?? ""),
-          location: String(row.location ?? ""),
+          address: String(row.address ?? row.location ?? ""),
+          gstin: String(row.gstin ?? ""),
           retailerType: String(row.retailerType ?? ""),
           status: String(row.status ?? ""),
           lastContacted: String(row.lastContacted ?? ""),
@@ -279,11 +300,22 @@ export default function RetailPage() {
 
           <input
             type="text"
-            placeholder="Location"
-            value={location}
-            onChange={(event) => setLocation(event.target.value)}
+            placeholder="Address"
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
             className="rounded-lg border border-gray-300 px-3 py-2"
           />
+
+          <input
+            type="text"
+            placeholder="GSTIN"
+            value={gstin}
+            onChange={(event) => setGstin(event.target.value.toUpperCase())}
+            maxLength={15}
+            className="rounded-lg border border-gray-300 px-3 py-2"
+          />
+
+          
 
           <select
             value={retailerType}
@@ -363,7 +395,8 @@ export default function RetailPage() {
               <tr>
                 <th className="px-6 py-3">Retailer</th>
                 <th className="px-6 py-3">Contact</th>
-                <th className="px-6 py-3">Location</th>
+                <th className="px-6 py-3">Address</th>
+                <th className="px-6 py-3">GSTIN</th>
                 <th className="px-6 py-3">Type</th>
                 <th className="px-6 py-3">Last Contacted</th>
                 <th className="px-6 py-3">Status</th>
@@ -375,7 +408,7 @@ export default function RetailPage() {
               {retailers.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-6 py-10 text-center text-gray-500"
                   >
                     No retailers added yet.
@@ -407,7 +440,8 @@ export default function RetailPage() {
                       )}
                     </td>
 
-                    <td className="px-6 py-4">{retailer.location || "—"}</td>
+                    <td className="px-6 py-4">{retailer.address || "—"}</td>
+                    <td className="px-6 py-4">{retailer.gstin || "—"}</td>
                     <td className="px-6 py-4">{retailer.retailerType}</td>
                     <td className="whitespace-nowrap px-6 py-4">
                       {retailer.lastContacted || "—"}

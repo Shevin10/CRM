@@ -289,13 +289,13 @@ export function calculateInvoiceTotals(
 
 export function generateInvoiceNumber(
   type: InvoiceType,
-  existingCount: number
+  sequence: number
 ): string {
   const prefix = type === "sales" ? "SIR-S" : "SIR-P";
   const year = new Date().getFullYear();
-  const sequence = String(existingCount + 1).padStart(4, "0");
+  const formattedSequence = String(sequence).padStart(4, "0");
 
-  return `${prefix}-${year}-${sequence}`;
+  return `${prefix}-${year}-${formattedSequence}`;
 }
 
 export function formatCurrency(amount: number): string {
@@ -362,16 +362,26 @@ export function formatIndianPhoneNumber(phone: string): string {
   return digits;
 }
 
-export function generateInvoiceEmailLink(invoice: Invoice, customerEmail: string): { url: string; error?: string } {
+export function generateInvoiceEmailLink(
+  invoice: Invoice,
+  customerEmail: string
+): { url: string; error?: string } {
   const targetEmail = (customerEmail || invoice.partyEmail || "").trim();
 
   if (!targetEmail) {
-    return { url: "", error: "No email address is available for this customer." };
+    return {
+      url: "",
+      error: "No email address is available for this customer.",
+    };
   }
 
   const subject = `SIRIK Invoice ${invoice.invoiceNumber}`;
+
   const formattedAmount = formatCurrency(invoice.total);
-  const formattedDueDate = invoice.dueDate ? formatDate(invoice.dueDate) : "As agreed";
+  const formattedDueDate = invoice.dueDate
+    ? formatDate(invoice.dueDate)
+    : "As agreed";
+
   const payStatus = invoice.paymentStatus || "Unpaid";
 
   const bodyText = `Hi ${invoice.partyName || "Valued Customer"},
@@ -389,8 +399,13 @@ Regards,
 ${COMPANY.name}
 ${COMPANY.phone ? `Contact: ${COMPANY.phone}` : ""}`;
 
-  const mailtoUrl = `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
-  return { url: mailtoUrl };
+  const gmailUrl =
+    `https://mail.google.com/mail/?view=cm&fs=1` +
+    `&to=${encodeURIComponent(targetEmail)}` +
+    `&su=${encodeURIComponent(subject)}` +
+    `&body=${encodeURIComponent(bodyText)}`;
+
+  return { url: gmailUrl };
 }
 
 export function generateInvoiceWhatsAppLink(invoice: Invoice, customerPhone: string): { url: string; error?: string } {
