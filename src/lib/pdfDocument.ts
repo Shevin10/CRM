@@ -10,36 +10,10 @@ export const PDF_COLORS = {
   white: [255, 255, 255] as [number, number, number],
 };
 
-export const LOGO_PATH = "/sirik-logo.png";
+export const PDF_BRAND_NAME = "CRM";
 
 let cachedLogoDataUrl: string | null = null;
 
-export async function loadLogoDataUrl(): Promise<string | null> {
-  if (cachedLogoDataUrl) {
-    return cachedLogoDataUrl;
-  }
-
-  try {
-    const response = await fetch(LOGO_PATH);
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const blob = await response.blob();
-
-    cachedLogoDataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-
-    return cachedLogoDataUrl;
-  } catch {
-    return null;
-  }
-}
 
 export function createBrandedPdf(title: string) {
   const doc = new jsPDF({
@@ -51,7 +25,7 @@ export function createBrandedPdf(title: string) {
   doc.setProperties({
     title,
     subject: title,
-    author: "SIRIK",
+    author: PDF_BRAND_NAME,
   });
 
   return doc;
@@ -67,7 +41,6 @@ export async function drawPdfHeader(
   }
 ) {
   const pageWidth = doc.internal.pageSize.getWidth();
-  const logoDataUrl = await loadLogoDataUrl();
 
   doc.setFillColor(...PDF_COLORS.white);
   doc.rect(0, 0, pageWidth, 42, "F");
@@ -76,13 +49,10 @@ export async function drawPdfHeader(
   doc.setLineWidth(0.4);
   doc.line(14, 41.5, pageWidth - 14, 41.5);
 
-  if (logoDataUrl) {
-    doc.addImage(logoDataUrl, "PNG", 14, 10, 34, 22);
-  } else {
-    doc.setFontSize(18);
-    doc.setTextColor(...PDF_COLORS.accent);
-    doc.text("SIRIK", 14, 22);
-  }
+  doc.setFontSize(18);
+  doc.setTextColor(...PDF_COLORS.primary);
+  doc.setFont("helvetica", "bold");
+  doc.text(PDF_BRAND_NAME, 14, 22);
 
   doc.setFontSize(16);
   doc.setTextColor(...PDF_COLORS.dark);
@@ -203,7 +173,7 @@ export function addPageNumbers(doc: jsPDF) {
       { align: "center" }
     );
     doc.text(
-      "SIRIK",
+      PDF_BRAND_NAME,
       14,
       doc.internal.pageSize.getHeight() - 8
     );

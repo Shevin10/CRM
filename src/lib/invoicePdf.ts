@@ -19,10 +19,10 @@ import {
 } from "@/lib/pdfDocument";
 
 /**
- * Generates the SIRIK sales/purchase invoice PDF.
+ * Generates the  sales/purchase invoice PDF.
  *
- * Layout follows the reference SIRIK document:
- * - SIRIK branded header
+ * Layout follows the reference  document:
+ * -  branded header
  * - Document title + invoice metadata
  * - Bill To / Ship To + Company information
  * - Itemized tax-invoice table
@@ -32,7 +32,7 @@ import {
  * - Page number footer
  */
 export async function downloadInvoicePdf(invoice: Invoice) {
-  const doc = createBrandedPdf(`${invoice.invoiceNumber} - SIRIK`);
+  const doc = createBrandedPdf(`${invoice.invoiceNumber}`);
   const isSales = invoice.type === "sales";
 
   const title = isSales ? "TAX INVOICE" : "PURCHASE INVOICE";
@@ -198,7 +198,7 @@ export async function downloadInvoicePdf(invoice: Invoice) {
     head: [headRow],
     body,
 
-    // SIRIK-style dark blue header.
+    // dark blue header.
     headStyles: {
       fillColor: [26, 35, 126],
       textColor: 255,

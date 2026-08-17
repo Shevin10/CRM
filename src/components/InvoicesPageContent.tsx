@@ -112,6 +112,20 @@ type RetailerOption = {
   gstin?: string;
 };
 
+type SupplierOption = {
+  id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  city?: string;
+  address?: string;
+  billingAddress?: string;
+  shippingAddress?: string;
+  gstin?: string;
+  paymentTerms?: string;
+  state?: string;
+};
+
 type SaleOption = {
   id: string;
   customer?: string;
@@ -241,6 +255,7 @@ export function InvoicesPageInner({
   const [inventoryProducts, setInventoryProducts] = useState<InventoryProduct[]>([]);
   const [customers, setCustomers] = useState<CustomerOption[]>([]);
   const [retailers, setRetailers] = useState<RetailerOption[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   const [salesOrders, setSalesOrders] = useState<SaleOption[]>([]);
 
   // Filters & Search
@@ -262,6 +277,7 @@ export function InvoicesPageInner({
   );
 
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [selectedSupplierId, setSelectedSupplierId] = useState("");
   const [selectedSalesOrderId, setSelectedSalesOrderId] = useState("");
 
   const [partyName, setPartyName] = useState("");
@@ -383,9 +399,37 @@ useEffect(() => {
     (error) => console.error("Error loading retailers:", error)
   );
 
+  const unsubscribeSuppliers = onSnapshot(
+    collection(db, "suppliers"),
+    (snapshot) => {
+      const supplierList = snapshot.docs.map((document) => {
+        const data = document.data();
+
+        return {
+          id: document.id,
+          name: String(data.name ?? ""),
+          phone: String(data.phone ?? ""),
+          email: String(data.email ?? ""),
+          city: String(data.city ?? ""),
+          address: String(data.address ?? ""),
+          billingAddress: String(data.billingAddress ?? ""),
+          shippingAddress: String(data.shippingAddress ?? ""),
+          gstin: String(data.gstin ?? ""),
+          paymentTerms: String(data.paymentTerms ?? ""),
+          state: String(data.state ?? ""),
+        } satisfies SupplierOption;
+      });
+
+      supplierList.sort((a, b) => a.name.localeCompare(b.name));
+      setSuppliers(supplierList);
+    },
+    (error) => console.error("Error loading suppliers:", error)
+  );
+
   return () => {
     unsubscribeCustomers();
     unsubscribeRetailers();
+    unsubscribeSuppliers();
   };
 }, []);
 
@@ -681,6 +725,7 @@ useEffect(() => {
     setCustomDays("");
     setDueDate(calculateDueDate(getTodayDate(), "30 Days"));
     setSelectedCustomerId("");
+    setSelectedSupplierId("");
     setSelectedSalesOrderId("");
     setPartyName("");
     setPartyAddress("");
@@ -758,6 +803,46 @@ useEffect(() => {
         const isSameState = cust.state.trim().toLowerCase() === COMPANY.state.toLowerCase();
         setTaxType(isSameState ? "intra" : "inter");
       }
+    }
+  }
+
+  function handleSupplierSelect(supplierId: string) {
+    setSelectedSupplierId(supplierId);
+
+    if (!supplierId) {
+      setPartyName("");
+      setPartyAddress("");
+      setShippingAddress("");
+      setPartyPhone("");
+      setPartyEmail("");
+      setPartyGstin("");
+      setCustomerState("");
+      return;
+    }
+
+    const supplier = suppliers.find((s) => s.id === supplierId);
+    if (!supplier) return;
+
+    setPartyName(supplier.name || "");
+
+    const billing =
+      supplier.billingAddress || supplier.address || supplier.city || "";
+
+    setPartyAddress(billing);
+    setShippingAddress(supplier.shippingAddress || billing);
+    setPartyPhone(supplier.phone || "");
+    setPartyEmail(supplier.email || "");
+    setPartyGstin(supplier.gstin || "");
+    setCustomerState(supplier.state || "");
+
+    if (supplier.paymentTerms) {
+      handleDateOrTermsChange(invoiceDate, supplier.paymentTerms);
+    }
+
+    if (supplier.state) {
+      const isSameState =
+        supplier.state.trim().toLowerCase() === COMPANY.state.toLowerCase();
+      setTaxType(isSameState ? "intra" : "inter");
     }
   }
 
@@ -1107,6 +1192,15 @@ useEffect(() => {
     setPaymentTerms(invoice.paymentTerms || "30 Days");
     setDueDate(invoice.dueDate);
     setSelectedCustomerId(invoice.customerId || "");
+    setSelectedSupplierId(
+      invoice.type === "purchase"
+        ? suppliers.find(
+            (supplier) =>
+              supplier.name.trim().toLowerCase() ===
+              invoice.partyName.trim().toLowerCase()
+          )?.id || ""
+        : ""
+    );
     setSelectedSalesOrderId(invoice.salesOrderId || "");
     setPartyName(invoice.partyName);
     setPartyAddress(invoice.partyAddress);
@@ -1291,7 +1385,7 @@ useEffect(() => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `SIRIK_Collections_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute("download", `CRM_Collections_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1579,6 +1673,28 @@ useEffect(() => {
         </select>
       </div>
     </>
+  )}
+
+  {type === "purchase" && (
+    <div className="md:col-span-2">
+      <label className="mb-1 block text-xs font-medium text-gray-500">
+        Supplier Master Integration
+      </label>
+
+      <select
+        value={selectedSupplierId}
+        onChange={(e) => handleSupplierSelect(e.target.value)}
+        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+      >
+        <option value="">-- Select Supplier --</option>
+
+        {suppliers.map((supplier) => (
+          <option key={supplier.id} value={supplier.id}>
+            {supplier.name} {supplier.city ? `(${supplier.city})` : ""}
+          </option>
+        ))}
+      </select>
+    </div>
   )}
 </div>
 

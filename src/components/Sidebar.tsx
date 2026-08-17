@@ -1,6 +1,6 @@
 "use client";
 
-import BrandLogo from "@/components/BrandLogo";
+
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { signOut } from "firebase/auth";
@@ -150,9 +150,7 @@ export default function Sidebar({ onNavigate }: SidebarProps) {
   return (
     <aside className="flex h-screen w-64 flex-col overflow-hidden border-r border-slate-200 bg-white">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
-        <div className="min-w-0">
-          <BrandLogo width={124} height={74} priority />
-        </div>
+        
 
         {onNavigate && (
           <button

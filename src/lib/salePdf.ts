@@ -23,7 +23,7 @@ export type SalePdfRecord = {
 };
 
 export async function downloadSalePdf(sale: SalePdfRecord) {
-  const doc = createBrandedPdf("Sales Record - SIRIK");
+  const doc = createBrandedPdf("Sales Record - CRM");
   const documentId = sale.invoiceNumber ?? `${sale.product}-${sale.saleDate}`;
 
   await drawPdfHeader(doc, {

@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import BrandLogo from "@/components/BrandLogo";
+
 import Sidebar from "@/components/Sidebar";
 import { Menu } from "lucide-react";
 
@@ -60,9 +60,7 @@ export default function AppShell({
             <Menu size={24} />
           </button>
 
-          <div className="ml-3 min-w-0">
-            <BrandLogo width={100} height={60} />
-          </div>
+          
         </header>
 
         {/* Page Content */}

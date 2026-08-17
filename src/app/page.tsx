@@ -427,7 +427,7 @@ export default function Home() {
         </h1>
 
         <p className="mt-2 text-gray-500 text-lg">
-          Everything the SIRIK team needs to action today.
+          Everything the team needs to action today.
         </p>
       </div>
 

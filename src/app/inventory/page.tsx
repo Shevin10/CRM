@@ -232,7 +232,7 @@ async function handleImport() {
     <h1 className="text-2xl font-bold">Inventory</h1>
 
     <p className="mt-1 text-gray-500">
-      Manage SIRIK products and stock levels.
+      Manage products and stock levels.
     </p>
   </div>
 

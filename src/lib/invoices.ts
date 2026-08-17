@@ -91,11 +91,11 @@ export type InvoiceActivity = {
 };
 
 export const COMPANY = {
-  name: "SIRIK",
-  tagline: "NOT YOUR NO.2",
-  address: "SIRIK HQ, Indiranagar, Bengaluru, Karnataka 560038",
+  name: "CRM",
+  tagline: "",
+  address: "Indiranagar, Bengaluru, Karnataka 560038",
   phone: "+91 98765 43210",
-  email: "contact@sirik.in",
+  email: "contact@crm.in",
   gstin: "29AAAAA0000A1Z5",
   state: "Karnataka",
 };
@@ -375,7 +375,7 @@ export function generateInvoiceEmailLink(
     };
   }
 
-  const subject = `SIRIK Invoice ${invoice.invoiceNumber}`;
+  const subject = `Invoice ${invoice.invoiceNumber}`;
 
   const formattedAmount = formatCurrency(invoice.total);
   const formattedDueDate = invoice.dueDate
@@ -386,7 +386,7 @@ export function generateInvoiceEmailLink(
 
   const bodyText = `Hi ${invoice.partyName || "Valued Customer"},
 
-Please find the details of your SIRIK invoice below:
+Please find the details of your invoice below:
 
 Invoice Number: ${invoice.invoiceNumber}
 Invoice Amount: ${formattedAmount}
