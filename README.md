@@ -2,6 +2,15 @@
 
 A full-stack business operations platform for managing sales, procurement, inventory, GST invoicing, payments, and analytics. Built with **Next.js**, **TypeScript**, and **Firebase**.
 
+### 🔗 Links
+
+[🚀 **Live Demo**](https://shevincrm.vercel.app/) ·
+[📊 **Google Sheets**](https://docs.google.com/spreadsheets/d/1UPEN2htQvE_QX49SZbwPoVAjlLQzimO3ELI12EiDaM0/edit?usp=sharing)
+
+> **Demo Login:**  
+> Email: `admin@gmail.com`  
+> Password: `Admin123`
+
 The app is a client-side Next.js application backed by **Firebase Authentication** and **Cloud Firestore**. Business logic lives in shared TypeScript modules under `src/lib`, and most modules use real-time Firestore listeners for live dashboards and data tables.
 
 ---
