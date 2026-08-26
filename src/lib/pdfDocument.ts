@@ -10,7 +10,7 @@ export const PDF_COLORS = {
   white: [255, 255, 255] as [number, number, number],
 };
 
-export const PDF_BRAND_NAME = "CRM";
+export const PDF_BRAND_NAME = "Shevin CRM";
 
 let cachedLogoDataUrl: string | null = null;
 

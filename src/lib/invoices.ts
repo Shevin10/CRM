@@ -91,7 +91,7 @@ export type InvoiceActivity = {
 };
 
 export const COMPANY = {
-  name: "CRM",
+  name: "Shevin CRM",
   tagline: "",
   address: "Indiranagar, Bengaluru, Karnataka 560038",
   phone: "+91 98765 43210",

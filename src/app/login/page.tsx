@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import {
+  signInWithEmailAndPassword,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+} from "firebase/auth";
 import { useRouter } from "next/navigation";
 
 import { auth } from "@/lib/firebase";
@@ -11,6 +16,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,6 +28,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      await setPersistence(
+        auth,
+        rememberMe ? browserLocalPersistence : browserSessionPersistence
+      );
       await signInWithEmailAndPassword(auth, email, password);
 
       router.push("/");
@@ -37,15 +47,11 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-       
-
         <div className="mb-6">
-          <h2 className="text-xl font-semibold">
-            Sign in
-          </h2>
+          <h2 className="text-xl font-semibold">Sign in</h2>
 
           <p className="mt-1 text-sm text-gray-500">
-            Sign in to access the operations dashboard.
+            Sign in to access the CRM operations dashboard.
           </p>
         </div>
 
@@ -79,6 +85,16 @@ export default function LoginPage() {
               className="w-full rounded-lg border border-gray-300 px-3 py-2.5 outline-none focus:border-black"
             />
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            Remember me
+          </label>
 
           {error && (
             <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">

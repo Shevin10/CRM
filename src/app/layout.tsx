@@ -16,9 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Operations",
+  title: "Shevin CRM",
   description: "Internal CRM and operations dashboard",
-  
 };
 
 export default function RootLayout({

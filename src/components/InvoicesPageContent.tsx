@@ -64,6 +64,86 @@ function getTodayDate() {
   return now.toISOString().slice(0, 10);
 }
 
+type OutstandingAnalytics = {
+  totalOutstanding: number;
+  overdueAmount: number;
+  dueThisWeek: number;
+  dueThisMonth: number;
+  paymentsThisMonth: number;
+};
+
+function computeOutstandingAnalytics(
+  invoices: Invoice[],
+  invoiceType: InvoiceType,
+  allPayments: PaymentRecord[]
+): OutstandingAnalytics {
+  const today = new Date();
+  const todayStr = getTodayDate();
+  const dayOfWeek = today.getDay();
+  const distanceToMonday = (dayOfWeek + 6) % 7;
+  const startOfWeek = new Date(today);
+  startOfWeek.setDate(today.getDate() - distanceToMonday);
+  const endOfWeek = new Date(startOfWeek);
+  endOfWeek.setDate(startOfWeek.getDate() + 6);
+
+  const startOfWeekStr = startOfWeek.toISOString().slice(0, 10);
+  const endOfWeekStr = endOfWeek.toISOString().slice(0, 10);
+  const currentMonthPrefix = todayStr.slice(0, 7);
+
+  let totalOutstanding = 0;
+  let overdueAmount = 0;
+  let dueThisWeek = 0;
+  let dueThisMonth = 0;
+
+  const invoiceIdsOfType = new Set<string>();
+
+  invoices.forEach((inv) => {
+    if (inv.type !== invoiceType) return;
+
+    invoiceIdsOfType.add(inv.id);
+
+    if (inv.status === "Cancelled") return;
+
+    const balance =
+      inv.balanceDue ?? Math.max(0, inv.total - (inv.amountPaid || 0));
+    if (balance <= 0) return;
+
+    totalOutstanding += balance;
+
+    if (inv.dueDate && inv.dueDate < todayStr) {
+      overdueAmount += balance;
+    }
+
+    if (
+      inv.dueDate &&
+      inv.dueDate >= startOfWeekStr &&
+      inv.dueDate <= endOfWeekStr
+    ) {
+      dueThisWeek += balance;
+    }
+
+    if (inv.dueDate && inv.dueDate.startsWith(currentMonthPrefix)) {
+      dueThisMonth += balance;
+    }
+  });
+
+  const paymentsThisMonth = allPayments
+    .filter(
+      (payment) =>
+        invoiceIdsOfType.has(payment.invoiceId) &&
+        payment.paymentDate.startsWith(currentMonthPrefix)
+    )
+    .reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+
+  return {
+    totalOutstanding,
+    overdueAmount,
+    dueThisWeek,
+    dueThisMonth,
+    paymentsThisMonth,
+  };
+}
+
 /**
  * Removes any undefined-valued keys from a plain object before passing to
  * Firestore updateDoc / set. Firestore rejects `undefined` values entirely.
@@ -585,60 +665,18 @@ useEffect(() => {
     ]
   );
 
-  // Phase 3 Receivables Analytics (5 KPIs)
-  const analyticsSummary = useMemo(() => {
-    const today = new Date();
-    const todayStr = getTodayDate();
+  const salesAnalytics = useMemo(
+    () => computeOutstandingAnalytics(invoices, "sales", allPayments),
+    [invoices, allPayments]
+  );
 
-    // Start & End of current week (Monday to Sunday)
-    const dayOfWeek = today.getDay(); // 0 is Sunday
-    const distanceToMonday = (dayOfWeek + 6) % 7;
-    const startOfWeek = new Date(today);
-    startOfWeek.setDate(today.getDate() - distanceToMonday);
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 6);
+  const purchaseAnalytics = useMemo(
+    () => computeOutstandingAnalytics(invoices, "purchase", allPayments),
+    [invoices, allPayments]
+  );
 
-    const startOfWeekStr = startOfWeek.toISOString().slice(0, 10);
-    const endOfWeekStr = endOfWeek.toISOString().slice(0, 10);
-    const currentMonthPrefix = todayStr.slice(0, 7);
-
-    let totalOutstanding = 0;
-    let overdueAmount = 0;
-    let dueThisWeek = 0;
-    let dueThisMonth = 0;
-
-    invoices.forEach((inv) => {
-      if (inv.type !== "sales" || inv.status === "Cancelled") return;
-      const balance = inv.balanceDue ?? Math.max(0, inv.total - (inv.amountPaid || 0));
-      if (balance <= 0) return;
-
-      totalOutstanding += balance;
-
-      if (inv.dueDate && inv.dueDate < todayStr) {
-        overdueAmount += balance;
-      }
-
-      if (inv.dueDate && inv.dueDate >= startOfWeekStr && inv.dueDate <= endOfWeekStr) {
-        dueThisWeek += balance;
-      }
-
-      if (inv.dueDate && inv.dueDate.startsWith(currentMonthPrefix)) {
-        dueThisMonth += balance;
-      }
-    });
-
-    const collectedThisMonth = allPayments
-      .filter((p) => p.paymentDate.startsWith(currentMonthPrefix))
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-    return {
-      totalOutstanding,
-      overdueAmount,
-      dueThisWeek,
-      dueThisMonth,
-      collectedThisMonth,
-    };
-  }, [invoices, allPayments]);
+  const activeAnalytics =
+    lockedType === "purchase" ? purchaseAnalytics : salesAnalytics;
 
   // Phase 3 Receivables Filters
   const filteredInvoices = useMemo(() => {
@@ -1266,8 +1304,20 @@ useEffect(() => {
   }
 
   function handleEmailInvoice(invoice: Invoice) {
-    const cust = customers.find((c) => c.id === invoice.customerId);
-    const targetEmail = cust?.email || invoice.partyEmail;
+    let targetEmail = invoice.partyEmail;
+
+    if (invoice.type === "sales") {
+      const cust = customers.find((c) => c.id === invoice.customerId);
+      targetEmail = cust?.email || invoice.partyEmail;
+    } else {
+      const supplier = suppliers.find(
+        (entry) =>
+          entry.name.trim().toLowerCase() ===
+          invoice.partyName.trim().toLowerCase()
+      );
+      targetEmail = supplier?.email || invoice.partyEmail;
+    }
+
     const { url, error } = generateInvoiceEmailLink(invoice, targetEmail);
 
     if (error) {
@@ -1280,8 +1330,20 @@ useEffect(() => {
   }
 
   function handleWhatsAppInvoice(invoice: Invoice) {
-    const cust = customers.find((c) => c.id === invoice.customerId);
-    const targetPhone = cust?.phone || invoice.partyPhone;
+    let targetPhone = invoice.partyPhone;
+
+    if (invoice.type === "sales") {
+      const cust = customers.find((c) => c.id === invoice.customerId);
+      targetPhone = cust?.phone || invoice.partyPhone;
+    } else {
+      const supplier = suppliers.find(
+        (entry) =>
+          entry.name.trim().toLowerCase() ===
+          invoice.partyName.trim().toLowerCase()
+      );
+      targetPhone = supplier?.phone || invoice.partyPhone;
+    }
+
     const { url, error } = generateInvoiceWhatsAppLink(invoice, targetPhone);
 
     if (error) {
@@ -1349,15 +1411,33 @@ useEffect(() => {
     }
   }
 
-  // Export Collections to CSV
-  function exportCollectionsCsv() {
+  const isPurchaseView = lockedType === "purchase";
+  const partyColumnLabel = isPurchaseView ? "Supplier / Vendor" : "Customer / Party";
+  const listTitle = isPurchaseView
+    ? "Invoices & Payables List"
+    : "Invoices & Receivables List";
+  const exportButtonLabel = isPurchaseView
+    ? "Export Payables CSV"
+    : "Export Collections CSV";
+  const searchPlaceholder = isPurchaseView
+    ? "Search Supplier, Invoice #, GSTIN..."
+    : "Search Customer, Invoice #, GSTIN...";
+  const filterCategoryLabel = isPurchaseView
+    ? "All Payables & Statuses"
+    : "All Receivables & Statuses";
+  const outstandingSubtitle = isPurchaseView
+    ? "Amount payable to suppliers"
+    : "Active balances";
+  const lastKpiLabel = isPurchaseView ? "Paid This Month" : "Collected This Month";
+
+  function exportBalancesCsv() {
     if (filteredInvoices.length === 0) {
       alert("No invoices available to export.");
       return;
     }
 
     const headers = [
-      "Customer / Party",
+      isPurchaseView ? "Supplier / Vendor" : "Customer / Party",
       "Invoice Number",
       "Invoice Date",
       "Due Date",
@@ -1385,7 +1465,10 @@ useEffect(() => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `CRM_Collections_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute(
+      "download",
+      `CRM_${isPurchaseView ? "Payables" : "Collections"}_${new Date().toISOString().slice(0, 10)}.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1404,69 +1487,67 @@ useEffect(() => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={exportCollectionsCsv}
+            onClick={exportBalancesCsv}
             className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
           >
             <Download size={16} />
-            Export Collections CSV
+            {exportButtonLabel}
           </button>
         </div>
       </div>
 
-      {/* Phase 3 Receivables Analytics Bar (5 KPIs) */}
-      {(!lockedType || lockedType === "sales") && (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Total Outstanding
-            </span>
-            <div className="mt-1 text-xl font-bold text-gray-900">
-              {formatCurrency(analyticsSummary.totalOutstanding)}
-            </div>
-            <span className="text-xs text-gray-400">Active balances</span>
+      {/* Outstanding balances analytics (5 KPIs) */}
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            Total Outstanding
+          </span>
+          <div className="mt-1 text-xl font-bold text-gray-900">
+            {formatCurrency(activeAnalytics.totalOutstanding)}
           </div>
-
-          <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 shadow-sm">
-            <span className="text-xs font-semibold uppercase tracking-wider text-red-600">
-              Overdue
-            </span>
-            <div className="mt-1 text-xl font-bold text-red-600">
-              {formatCurrency(analyticsSummary.overdueAmount)}
-            </div>
-            <span className="text-xs text-red-400">Past due date</span>
-          </div>
-
-          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 shadow-sm">
-            <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-              Due This Week
-            </span>
-            <div className="mt-1 text-xl font-bold text-amber-700">
-              {formatCurrency(analyticsSummary.dueThisWeek)}
-            </div>
-            <span className="text-xs text-amber-500">Current calendar week</span>
-          </div>
-
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
-              Due This Month
-            </span>
-            <div className="mt-1 text-xl font-bold text-indigo-700">
-              {formatCurrency(analyticsSummary.dueThisMonth)}
-            </div>
-            <span className="text-xs text-indigo-400">Current month total</span>
-          </div>
-
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
-            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-              Collected This Month
-            </span>
-            <div className="mt-1 text-xl font-bold text-emerald-700">
-              {formatCurrency(analyticsSummary.collectedThisMonth)}
-            </div>
-            <span className="text-xs text-emerald-500">Payments recorded</span>
-          </div>
+          <span className="text-xs text-gray-400">{outstandingSubtitle}</span>
         </div>
-      )}
+
+        <div className="rounded-xl border border-red-200 bg-red-50/50 p-4 shadow-sm">
+          <span className="text-xs font-semibold uppercase tracking-wider text-red-600">
+            Overdue
+          </span>
+          <div className="mt-1 text-xl font-bold text-red-600">
+            {formatCurrency(activeAnalytics.overdueAmount)}
+          </div>
+          <span className="text-xs text-red-400">Past due date</span>
+        </div>
+
+        <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 shadow-sm">
+          <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+            Due This Week
+          </span>
+          <div className="mt-1 text-xl font-bold text-amber-700">
+            {formatCurrency(activeAnalytics.dueThisWeek)}
+          </div>
+          <span className="text-xs text-amber-500">Current calendar week</span>
+        </div>
+
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 shadow-sm">
+          <span className="text-xs font-semibold uppercase tracking-wider text-indigo-700">
+            Due This Month
+          </span>
+          <div className="mt-1 text-xl font-bold text-indigo-700">
+            {formatCurrency(activeAnalytics.dueThisMonth)}
+          </div>
+          <span className="text-xs text-indigo-400">Current month total</span>
+        </div>
+
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
+          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+            {lastKpiLabel}
+          </span>
+          <div className="mt-1 text-xl font-bold text-emerald-700">
+            {formatCurrency(activeAnalytics.paymentsThisMonth)}
+          </div>
+          <span className="text-xs text-emerald-500">Payments recorded</span>
+        </div>
+      </div>
 
       {/* Create / Edit Invoice Form */}
       <div className="mt-8 min-w-0 max-w-5xl overflow-hidden rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
@@ -2270,7 +2351,7 @@ useEffect(() => {
       {/* Saved Invoices Table & Controls */}
       <div className="mt-8 overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 px-6 py-4">
-          <h2 className="font-semibold">Invoices & Receivables List</h2>
+          <h2 className="font-semibold">{listTitle}</h2>
 
           <div className="flex flex-wrap items-center gap-3">
             {/* Search */}
@@ -2278,7 +2359,7 @@ useEffect(() => {
               <Search size={14} className="text-gray-400" />
               <input
                 type="text"
-                placeholder="Search Customer, Invoice #, GSTIN..."
+                placeholder={searchPlaceholder}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-52 bg-transparent text-xs focus:outline-none"
@@ -2304,7 +2385,7 @@ useEffect(() => {
               onChange={(e) => setFilterReceivablesCategory(e.target.value)}
               className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs"
             >
-              <option value="all">All Receivables & Statuses</option>
+              <option value="all">{filterCategoryLabel}</option>
               <option value="outstanding">Outstanding</option>
               <option value="overdue">Overdue</option>
               <option value="due_this_week">Due This Week</option>
@@ -2337,7 +2418,7 @@ useEffect(() => {
               <tr>
                 <th className="px-6 py-3">Invoice</th>
                 <th className="px-6 py-3">Type</th>
-                <th className="px-6 py-3">Customer / Party</th>
+                <th className="px-6 py-3">{partyColumnLabel}</th>
                 <th className="px-6 py-3">Date</th>
                 <th className="px-6 py-3">Due Date</th>
                 <th className="px-6 py-3">Total</th>
